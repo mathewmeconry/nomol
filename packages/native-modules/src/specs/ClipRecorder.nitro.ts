@@ -24,4 +24,9 @@ export interface ClipRecorder extends HybridObject<{ android: 'kotlin' }> {
   start(path: string, fromMs: number): Promise<number>;
   /** Finishes the video; resolves with the camera time of its last frame once it is written. */
   stop(): Promise<number>;
+  /**
+   * Saves the video's keyframe nearest `timeMs` (from its first frame) as a JPEG at `path`,
+   * upright, long side 640 px.
+   */
+  saveThumbnail(videoPath: string, timeMs: number, path: string): Promise<void>;
 }

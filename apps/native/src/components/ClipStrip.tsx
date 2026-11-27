@@ -56,7 +56,7 @@ export default function ClipStrip({ clips, currentId, onSelect, scrollRef, compa
           {clip.thumbnail && (
             <Image
               source={{ uri: clip.thumbnail }}
-              // Decoded at thumbnail size, not the 640 px of the saved still.
+              // Decoded at thumbnail size, not the thumbnail's 640 px.
               resizeMethod="resize"
               style={StyleSheet.absoluteFill}
             />

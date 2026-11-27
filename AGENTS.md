@@ -75,8 +75,8 @@ Requirements, as agreed with the owner:
   on turned stills, see Stack) with a progress bar above the timeline; parts not computed yet
   show no skeleton (never the live one, it's wrong upside down). Its computation is on in the
   Android app and switched off in the web app (`COMPUTE_SKELETON` in both apps' `use-clips.ts`)
-  until it is good enough there; the frames for it are still saved while recording, and the
-  "Skelett" switch only shows for clips that have one.
+  until it is good enough there; the web app still saves the frames for it while recording, and
+  the "Skelett" switch only shows for clips that have one.
 - **Clips:** recordings as a strip with one thumbnail each. All kept on the device
   (IndexedDB, persistent storage requested) until deleted with two taps; no automatic deletion,
   they're test footage for later; or all at once in the settings. Clips are exportable as video + `.nomol.txt` (JSON; Chrome on
@@ -204,8 +204,7 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   ends at its last frame. Video stabilization is off (it crops, and the video would no longer
   match the detected frames). Front cameras: the video is never mirrored while the preview and
   live poses are, so a clip stores everything as in the video: poses are unmirrored (x flipped
-  and the body's sides swapped back, core's `unmirrorPose`), stills are saved unmirrored and the
-  clip's zone is mirrored; exports then match the video as the web app's do. An encoder error
+  and the body's sides swapped back, core's `unmirrorPose`) and the clip's zone is mirrored; exports then match the video as the web app's do. An encoder error
   drops the encoder (a clip keeps what it has) and the next start or stop reports it; an encoder
   that can't be created declines the surface, so the camera still runs. If the camera is set up
   anew mid-clip (new encoder), the clip ends at the old encoder's last frame and detections
@@ -215,13 +214,10 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   button start, 38.5 s): 1440×1080 H.264 with rotation 90, ~28 fps, no gap over 46 ms,
   keyframes every 0.50–0.58 s, duration as in the export; poses unmirrored (head and sides
   match the video); detected frames in BOOTTIME, the encoder in MONOTONIC. Timestamps after a
-  suspend and automatic starts still need a person moving in front of it. While recording, the frame worklet saves a still every 100 ms
-  (`detect(..., stillPath)`: the frame already converted for detection, turned upright but not
-  mirrored, long side 640, JPEG written on a background thread) with the tracked pose, for the
-  thumbnail (the still nearest the routine's middle). While buffering it keeps the last
-  3 s of detections and saves stills into the cache while someone is in the picture; on an
-  automatic start the runner is traced back over them (core's `tracePreroll`, as in the web
-  app) and their poses and stills join the clip.
+  suspend and automatic starts still need a person moving in front of it. The thumbnail is the
+  video's keyframe nearest the routine's middle (`saveThumbnail`, upright, long side 640). While
+  buffering it keeps the last 3 s of detections; on an automatic start the runner is traced back
+  over them (core's `tracePreroll`, as in the web app) and their poses join the clip.
 - Android replay skeleton (`src/lib/skeleton.ts`): on every frame of the clip's video (~28 per
   second; on stills, 10 per second, a salto moved too far between them), one clip after the
   other, paused while recording. Core's `createFrameTracker` puts one view per frame on the
@@ -239,8 +235,8 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   app can't leave a cut-off JSON) and the number of done frames in `skeleton-done.json`. On the
   next start it continues there; the done frames' stored results are fed back to the tracker
   instead of being detected again, which restores its state exactly (tested in core). Once
-  complete, `stills/`, `samples.json` and `skeleton-done.json` are deleted (the thumbnail
-  stays): the web app keeps its frames only in memory, so nothing needs them afterwards. The
+  complete, `skeleton-done.json` is deleted. Clips recorded before November 28 2026 also have
+  `stills/` and `samples.json` (which marked them as pending), deleted then too. The
   model is chosen in `skeleton.ts` (`SkeletonModel`): RTMPose-m (`RtmPose.kt`, ONNX Runtime on
   4 CPU threads, the OpenMMLab ONNX downloaded and bundled like MediaPipe's models, +69 MB APK)
   on the view's full height and middle three quarters, preprocessed and decoded as rtmlib does;
@@ -248,8 +244,8 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   detector: it draws whoever the view is centred on (see Detection notes).
 - Android clips (`src/lib/clip-store.ts`): one folder per clip in the app's documents
   (`clips/<start ms>/`): `<export name>.mp4`, `<export name>.nomol.txt` (core's `exportData`,
-  read back with `parseExport`), `thumbnail.jpg`, `stills/*.jpg` + `samples.json` (+
-  `skeleton-done.json`) until the replay skeleton is complete. Kept until
+  read back with `parseExport`), `thumbnail.jpg`, `skeleton-done.json` until the replay skeleton
+  is complete. Kept until
   deleted (two taps, or all in the settings: everything under `clips/` except a recording
   running). A folder without a `.nomol.txt`, or one that isn't JSON, more than 10 minutes after
   its start is a recording the app was closed during and is deleted on the next start; one in
@@ -352,20 +348,21 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   `LiveControls.tsx`, `StartModeSheet.tsx`, `ZoneEditor.tsx`, `Settings.tsx`, `ClipStrip.tsx`,
   `ClipPlayer.tsx` (with `Timeline.tsx`, `SkeletonOverlay.tsx`) as in the web app;
   `theme.ts` shared colours and the floating style.
-- `src/hooks/`: `use-pose-detection.ts` frame output, the frame worklet (detection and stills),
+- `src/hooks/`: `use-pose-detection.ts` frame output, the frame worklet (detection),
   model loading and the lite fallback; `use-clips.ts` the clip list and background skeleton;
   `use-drag-spot.ts` the movable live picture; `use-app-active.ts` whether the app is in front:
   the camera is stopped otherwise (VisionCamera only pauses its lifecycle, Android takes the
   camera away, and after a while CameraX stayed in an error with a red banner) and opened anew
   on return, which also clears a camera error.
 - `src/lib/`: `settings.ts` settings storage, `recording.ts` starting and finishing clips and
-  the pre-roll's poses and stills,
+  the pre-roll's poses,
   `clip-store.ts` clip folders, stored skeleton progress and export, `skeleton.ts` the replay
   skeleton's job queue, `app-version.ts` the build's commit.
 
 `packages/native-modules/` (Android only): Nitro specs in `src/specs/`, Kotlin in
-`android/src/main/java/com/margelo/nitro/nomol/` (`HybridPoseLandmarker.kt` also saves stills,
+`android/src/main/java/com/margelo/nitro/nomol/` (`HybridPoseLandmarker.kt`,
 `HybridSkeletonLandmarker.kt` the replay skeleton's views, `RtmPose.kt` RTMPose-m on one,
+`VideoFrame.kt` decoded clip frames turned upright (also for the thumbnail),
 `Landmarkers.kt` model loading
 shared by both, `HybridClipRecorder.kt`, `SampleBuffer.kt` and `CameraClock.kt` the recording,
 `HybridStartSound.kt` (its `ToneGenerator` created on the first beep; a failure only costs the beep),

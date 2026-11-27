@@ -23,12 +23,6 @@ const ROTATION = { up: 0, left: 90, down: 180, right: 270 } as const;
 
 const WHOLE: Zone = { left: 0, top: 0, right: 1, bottom: 1 };
 
-/**
- * How often a frame is saved while recording, for the replay skeleton, as in the web app: 10 per
- * second look smooth with interpolation and keep the computation after a recording short.
- */
-const STILL_EVERY_MS = 100;
-
 /** What the frame worklet needs from the screen, written on the JS thread. */
 type Look = {
   /** Where to detect (`detectionAreas`), in the picture. */
@@ -49,7 +43,6 @@ type Raw = {
   height: number;
   rotation: number;
   mirrored: boolean;
-  still: string | null;
 };
 
 export type Detected = {
@@ -59,8 +52,6 @@ export type Detected = {
   time: number;
   /** Width / height of the picture. */
   aspectRatio: number;
-  /** Path of the still saved from this frame (see `saveStills`), if one was. */
-  still: string | null;
 };
 
 /**
@@ -74,10 +65,6 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
   const [look] = useState(() =>
     createSynchronizable<Look>({ areas: [WHOLE], mirrored: false, paused: true }),
   );
-  // Each written by one side only, so neither overwrites the other's change: where stills go
-  // (null when not saving) by the JS thread, when the last was saved by the camera thread.
-  const [stillsDir] = useState(() => createSynchronizable<string | null>(null));
-  const [lastStill] = useState(() => createSynchronizable(-Infinity));
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timingsRef = useRef<number[] | null>([]);
@@ -103,7 +90,6 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
         poses: mergeAreas(posesInAreas(raw.landmarks, raw.counts, areas), aspectRatio),
         time: raw.time,
         aspectRatio,
-        still: raw.still,
       });
       const timings = timingsRef.current;
       if (!timings) return;
@@ -127,20 +113,7 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
         );
         // Nanoseconds since boot; MediaPipe and the session work in ms.
         const time = frame.timestamp / 1e6;
-        const dir = stillsDir.getDirty();
-        let still: string | null = null;
-        if (dir !== null && time - lastStill.getDirty() >= STILL_EVERY_MS) {
-          still = `${dir}/${Math.round(time)}.jpg`;
-          lastStill.setBlocking(time);
-        }
-        const { landmarks, counts, ms } = landmarker.detect(
-          frame,
-          crops,
-          rotation,
-          mirrored,
-          time,
-          still ?? undefined,
-        );
+        const { landmarks, counts, ms } = landmarker.detect(frame, crops, rotation, mirrored, time);
         scheduleOnRN(deliver, {
           landmarks,
           counts,
@@ -151,13 +124,12 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
           height: frame.height,
           rotation,
           mirrored,
-          still,
         });
       } finally {
         frame.dispose();
       }
     },
-    [look, stillsDir, lastStill, landmarker, deliver],
+    [look, landmarker, deliver],
   );
 
   const frameOutput = useFrameOutput({
@@ -175,11 +147,5 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
     [look, ready],
   );
 
-  /**
-   * While recording, saves a still of a detected frame every `STILL_EVERY_MS` into `dir`; the
-   * spacing carries on across a change of `dir`.
-   */
-  const saveStills = useCallback((dir: string | null) => stillsDir.setBlocking(dir), [stillsDir]);
-
-  return { frameOutput, ready, error, setLook, saveStills };
+  return { frameOutput, ready, error, setLook };
 }

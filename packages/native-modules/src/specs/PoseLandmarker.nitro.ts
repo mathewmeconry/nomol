@@ -32,11 +32,6 @@ export interface PoseLandmarker extends HybridObject<{ android: 'kotlin' }> {
    * Poses in each of `crops` of the frame, turned clockwise by `rotation` degrees and flipped if
    * `mirrored` (so it looks as on screen). `timeMs` must grow from frame to frame. No poses
    * until a model is loaded.
-   *
-   * With `stillPath`, the whole frame is also saved there as a JPEG (turned the same way but
-   * never mirrored, like the video; long side 640 px), in the background: for the clip's
-   * thumbnail and the replay skeleton. Done here because the frame is already converted for
-   * detection.
    */
   detect(
     frame: Frame,
@@ -44,6 +39,5 @@ export interface PoseLandmarker extends HybridObject<{ android: 'kotlin' }> {
     rotation: number,
     mirrored: boolean,
     timeMs: number,
-    stillPath?: string,
   ): Detection;
 }

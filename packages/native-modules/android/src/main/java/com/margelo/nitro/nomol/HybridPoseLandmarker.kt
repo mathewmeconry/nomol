@@ -11,9 +11,6 @@ import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.margelo.nitro.camera.HybridFrameSpec
 import com.margelo.nitro.camera.public.NativeFrame
 import com.margelo.nitro.core.Promise
-import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,9 +37,6 @@ class HybridPoseLandmarker : HybridPoseLandmarkerSpec() {
   private val lastTimesMs = mutableListOf<Long>()
   private var count = 0
 
-  /** One at a time, so a slow write never piles up work on the camera thread. */
-  private val stillWriter = Executors.newSingleThreadExecutor()
-
   override fun load(model: Model): Promise<Unit> =
     Promise.async {
       val name = if (model == Model.HEAVY) "heavy" else "lite"
@@ -63,13 +57,11 @@ class HybridPoseLandmarker : HybridPoseLandmarkerSpec() {
     rotation: Double,
     mirrored: Boolean,
     timeMs: Double,
-    stillPath: String?,
   ): Detection {
     val start = System.nanoTime()
     CameraClock.sawFrame((timeMs * 1e6).toLong())
     val image = (frame as NativeFrame).image
     val whole = image.toBitmap()
-    if (stillPath != null) saveStill(whole, rotation, stillPath)
     val found = crops.mapIndexed { i, crop -> detectIn(i, whole, crop, rotation, mirrored, timeMs) }
     whole.recycle()
 
@@ -126,40 +118,8 @@ class HybridPoseLandmarker : HybridPoseLandmarkerSpec() {
     }
   }
 
-  /**
-   * Shrinks and turns on the camera thread (cheap); compresses in the background. Never mirrored,
-   * like the video, which the replay skeleton is drawn over.
-   */
-  private fun saveStill(
-    whole: Bitmap,
-    rotation: Double,
-    path: String,
-  ) {
-    val scale = min(1f, STILL_SIDE / max(whole.width, whole.height).toFloat())
-    val matrix =
-      Matrix().apply {
-        postRotate(rotation.toFloat())
-        postScale(scale, scale)
-      }
-    var still = Bitmap.createBitmap(whole, 0, 0, whole.width, whole.height, matrix, true)
-    // createBitmap may hand back the frame's own bitmap, which is recycled right after detection.
-    if (still === whole) still = whole.copy(Bitmap.Config.ARGB_8888, false)
-    stillWriter.execute {
-      try {
-        val file = File(path)
-        file.parentFile?.mkdirs()
-        FileOutputStream(file).use { still.compress(Bitmap.CompressFormat.JPEG, STILL_QUALITY, it) }
-      } catch (e: Exception) {
-        Log.w(TAG, "Could not save still $path", e)
-      } finally {
-        still.recycle()
-      }
-    }
-  }
-
   override fun dispose() {
     super.dispose()
-    stillWriter.shutdown()
     synchronized(lock) {
       landmarkers.forEach { it.close() }
       landmarkers.clear()
@@ -171,10 +131,6 @@ class HybridPoseLandmarker : HybridPoseLandmarkerSpec() {
     private const val TAG = "NomolPose"
 
     private const val MAX_SIDE = 512f
-
-    /** Like the web app's skeleton frames: enough for MediaPipe on a crop around the gymnast. */
-    private const val STILL_SIDE = 640f
-    private const val STILL_QUALITY = 85
 
     /** Timing in logcat now and then, to check the phone's speed. */
     private const val LOG_EVERY = 100

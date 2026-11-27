@@ -136,18 +136,9 @@ class HybridSkeletonLandmarker : HybridSkeletonLandmarkerSpec() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw Error("Decoding frames needs Android 9")
     recycleDecoded()
     retriever.getFramesAtIndex(start, minOf(BATCH, frameCount - start)).forEachIndexed { k, bitmap ->
-      decoded[start + k] = upright(bitmap)
+      // The clip's poses are upright.
+      decoded[start + k] = uprightFrame(bitmap, rotation, encodedLandscape)
     }
-  }
-
-  /** The clip's poses are upright; the recorder stores the camera's turn as the MP4's rotation. */
-  private fun upright(bitmap: Bitmap): Bitmap {
-    val asEncoded = (bitmap.width > bitmap.height) == encodedLandscape
-    if (rotation % 180 == 0 || !asEncoded) return bitmap
-    val turned =
-      Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
-    bitmap.recycle()
-    return turned
   }
 
   /** Presentation times of the video track, in ms from the first frame. */

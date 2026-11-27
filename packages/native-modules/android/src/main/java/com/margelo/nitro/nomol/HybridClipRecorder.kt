@@ -1,8 +1,10 @@
 package com.margelo.nitro.nomol
 
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.os.Build
 import android.os.Bundle
@@ -27,8 +29,11 @@ import com.margelo.nitro.camera.extensions.surfaceRotation
 import com.margelo.nitro.camera.public.NativeCameraOutput
 import com.margelo.nitro.core.Promise
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
+import kotlin.math.max
+import kotlin.math.min
 
 /** 4:3 like the preview and the detected frames, Full HD class. */
 private val VIDEO_SIZE = Size(1440, 1080)
@@ -46,6 +51,10 @@ private const val KEYFRAME_US = 500_000L
 private const val BUFFER_US = 3_000_000L
 
 private const val TAG = "NomolRecorder"
+
+/** Long side of a clip's thumbnail; the strip shows it small, the replay while loading. */
+private const val THUMBNAIL_SIDE = 640f
+private const val THUMBNAIL_QUALITY = 85
 
 /**
  * Records clips with its own H.264 encoder. CameraX allows a single video recording at a time
@@ -190,6 +199,37 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
     }
     return stopped
   }
+
+  override fun saveThumbnail(
+    videoPath: String,
+    timeMs: Double,
+    path: String,
+  ): Promise<Unit> =
+    Promise.async {
+      val retriever = MediaMetadataRetriever()
+      try {
+        retriever.setDataSource(videoPath)
+        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
+        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        // The nearest keyframe (every 0.5 s) is close enough and needs no decoding up to the time.
+        val frame =
+          retriever.getFrameAtTime((timeMs * 1000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?: throw Error("No frame at $timeMs ms in $videoPath")
+        val upright = uprightFrame(frame, rotation, width > height)
+        val scale = min(1f, THUMBNAIL_SIDE / max(upright.width, upright.height).toFloat())
+        val small =
+          Bitmap.createScaledBitmap(upright, (upright.width * scale).toInt(), (upright.height * scale).toInt(), true)
+        try {
+          FileOutputStream(File(path)).use { small.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, it) }
+        } finally {
+          if (small !== upright) small.recycle()
+          upright.recycle()
+        }
+      } finally {
+        retriever.release()
+      }
+    }
 
   override fun dispose() {
     super.dispose()

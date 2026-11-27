@@ -11,7 +11,6 @@ import { detectionAreas, isInZone, type Zone } from '@nomol/core/detection/zone'
 import { screenLayout, type Layout } from '@nomol/core/layout';
 import type { Clip } from '@nomol/core/recording/clip';
 import { learnFloor, type FloorHint } from '@nomol/core/recording/floor-line';
-import type { Seen } from '@nomol/core/recording/preroll';
 import { createClipRecorder, createStartSound } from '@nomol/native-modules';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -31,12 +30,11 @@ import { usePoseDetection, type Detected } from '../hooks/use-pose-detection';
 import {
   addPreroll,
   finishRecording,
-  prerollStillsPath,
   recordFrame,
   rememberFrame,
   startRecording,
-  stillsPath,
   type ActiveRecording,
+  type SeenFrame,
 } from '../lib/recording';
 import {
   loadCameraId,
@@ -138,11 +136,8 @@ export default function Tablet() {
   const [nextId, setNextId] = useState<string | null>(null);
   const sessionRef = useRef<SessionState>(initialSession);
   const activeRef = useRef<ActiveRecording | null>(null);
-  /** While waiting for an automatic start: recent detections, and where their stills go. */
-  const seenRef = useRef<Seen<string>[]>([]);
-  const prerollStillsRef = useRef<string | null>(null);
-  /** Where the frame worklet currently saves stills (`saveStills`). */
-  const stillsDirRef = useRef<string | null>(null);
+  /** While waiting for an automatic start: recent detections. */
+  const seenRef = useRef<SeenFrame[]>([]);
   const clipStripScrollRef = useRef(0);
   /** The start zone (one of `zones`) the running recording began in. */
   const startZoneRef = useRef<Zone | null>(null);
@@ -288,13 +283,11 @@ export default function Tablet() {
   }, [setLook, zones, aspectRatio, mirrored, editingZone, runUp]);
 
   // Automatic starts come late, so the recorder keeps the last seconds encoded while waiting,
-  // and the detections with stills of whoever is there.
+  // and the detections.
   useEffect(() => {
     clipRecorder.setBuffering(buffering);
     if (!buffering) return;
-    prerollStillsRef.current = prerollStillsPath();
     return () => {
-      prerollStillsRef.current = null;
       seenRef.current = [];
     };
   }, [clipRecorder, buffering]);
@@ -317,12 +310,6 @@ export default function Tablet() {
     setNextId(null);
   }
 
-  function saveStills(dir: string | null) {
-    if (dir === stillsDirRef.current) return;
-    stillsDirRef.current = dir;
-    detection.saveStills(dir);
-  }
-
   /**
    * The video starts at the next keyframe after the trigger; an automatic start's at a buffered
    * keyframe 1.5–2 s before it, with the runner traced back over the frames since.
@@ -341,7 +328,6 @@ export default function Tablet() {
     activeRef.current = active;
     startZoneRef.current = event.zone;
     pauseSkeleton(true);
-    saveStills(stillsPath(active));
     setRecordError(null);
     if (soundOn) startSound.play();
     setTorchOn(true);
@@ -353,7 +339,6 @@ export default function Tablet() {
     if (!active) return;
     activeRef.current = null;
     const startZone = startZoneRef.current;
-    saveStills(null);
     finishRecording(active)
       .then(
         (clip) => {
@@ -381,7 +366,7 @@ export default function Tablet() {
     setFloorUndo(zones);
   }
 
-  function onDetected({ poses, time, aspectRatio: frameAspect, still }: Detected) {
+  function onDetected({ poses, time, aspectRatio: frameAspect }: Detected) {
     if (editingZone) return;
     const result = step(sessionRef.current, {
       time,
@@ -394,14 +379,11 @@ export default function Tablet() {
     sessionRef.current = result.state;
     if (result.event?.type === 'start') {
       recordingStarted(result.event, poses, time, frameAspect);
-    } else if (!activeRef.current) {
-      const preroll = prerollStillsRef.current;
-      if (preroll) seenRef.current = rememberFrame(seenRef.current, time, poses, still);
-      // Stills only while someone is there, as only they can be the runner.
-      saveStills(preroll && poses.length > 0 ? preroll : null);
+    } else if (!activeRef.current && buffering) {
+      seenRef.current = rememberFrame(seenRef.current, time, poses);
     }
     const active = activeRef.current;
-    if (active) recordFrame(active, time, result.target, still);
+    if (active) recordFrame(active, time, result.target);
     if (result.event?.type === 'stop') recordingStopped();
 
     const recording = result.state.kind === 'recording';
