@@ -14,8 +14,9 @@ import { APP_VERSION } from './app-version';
  * - `<name>.mp4`: the video, written there by the recorder
  * - `<name>.nomol.txt`: the export JSON (`exportData`), also what the app reads back
  * - `thumbnail.jpg`: a still from the middle of the routine
- * - `stills/*.jpg` and `samples.json`: frames for the replay skeleton (`Sample`), and
- *   `skeleton-done.json` how many of them are computed; all deleted once the skeleton is complete
+ * - `stills/*.jpg` and `samples.json`: frames saved while recording (`Sample`); `samples.json`
+ *   also marks a clip whose replay skeleton (computed on the video's frames) is still to compute,
+ *   `skeleton-done.json` how many frames of it are; all deleted once the skeleton is complete
  *
  * The video and JSON carry the export's file names, so exporting shares them as they are.
  */
@@ -124,21 +125,14 @@ export async function loadClips(): Promise<Clip[]> {
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
 }
 
-const poseSchema = z.array(
-  z.object({ x: z.number(), y: z.number(), visibility: z.number().optional() }),
-);
-const samplesSchema = z.array(
-  z.object({ time: z.number(), file: z.string(), tracked: poseSchema.nullable() }),
-);
 const doneSchema = z.object({ done: z.number().int().nonnegative() });
 
-/** A clip's replay skeleton still to compute: its saved frames and how many are done. */
+/** A clip's replay skeleton still to compute: its video and how many frames are done. */
 export type PendingSkeleton = {
-  samples: Sample[];
-  /** Saved frames already computed, in the order they are computed (`skeletonPasses`). */
+  /** Path of the clip's video. */
+  video: string;
+  /** Video frames already computed, in the order they are computed (`framePasses`). */
   done: number;
-  /** Path of a saved frame. */
-  still: (sample: Sample) => string;
 };
 
 function skeletonFiles(id: string) {
@@ -151,21 +145,22 @@ function skeletonFiles(id: string) {
   };
 }
 
-/** Null when the skeleton is complete (its saved frames are deleted then) or unreadable. */
+/**
+ * Null when the skeleton is complete (`samples.json` is deleted then, it marks a clip whose
+ * skeleton is still to compute) or unreadable.
+ */
 export async function loadPendingSkeleton(id: string): Promise<PendingSkeleton | null> {
   const files = skeletonFiles(id);
   if (!files.samples.exists) return null;
   try {
-    const samples = samplesSchema.safeParse(JSON.parse(await files.samples.text()));
-    if (!samples.success) return null;
+    const video = files.dir
+      .list()
+      .find((entry) => entry instanceof File && entry.name.endsWith('.mp4'));
+    if (!(video instanceof File)) return null;
     const done = files.done.exists
       ? doneSchema.safeParse(JSON.parse(await files.done.text()))
       : null;
-    return {
-      samples: samples.data,
-      done: done?.success ? done.data.done : 0,
-      still: (sample) => filePath(new File(files.stills, sample.file)),
-    };
+    return { video: filePath(video), done: done?.success ? done.data.done : 0 };
   } catch (_error) {
     return null;
   }

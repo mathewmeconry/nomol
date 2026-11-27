@@ -172,6 +172,95 @@ export function createTracker(width: number, height: number) {
 }
 
 /**
+ * Live poses at most this far apart (ms) around a video frame give its view, as `poseAt`
+ * interpolates the skeleton over gaps up to 200 ms.
+ */
+const MAX_LIVE_GAP_MS = 200;
+
+/**
+ * The live poses just before and after a video frame, the nearer one first; null unless both
+ * exist close enough together (`MAX_LIVE_GAP_MS`). `frames` sorted by time.
+ */
+export function liveAround(
+  frames: { time: number; pose: Pose }[],
+  time: number,
+): [Pose, Pose] | null {
+  const index = frames.findIndex((frame) => frame.time >= time);
+  if (index === -1) return null;
+  const next = frames[index];
+  if (next.time === time) return [next.pose, next.pose];
+  const previous = frames[index - 1] as (typeof frames)[number] | undefined;
+  if (!previous || next.time - previous.time > MAX_LIVE_GAP_MS) return null;
+  return time - previous.time <= next.time - time
+    ? [previous.pose, next.pose]
+    : [next.pose, previous.pose];
+}
+
+/**
+ * Follows the gymnast through every frame of the clip's video (Android, RTMPose): each view is
+ * centred on the nearer live pose (`liveAround`) and sized by both, turned by the previous
+ * frame's body angle; the other angles only when the gymnast isn't upright there. On 95
+ * hand-labelled Sprung frames this drew 73 % of the points right at visibility 0.5, the
+ * skeleton computed on the stills 10 per second 60 % (interpolated, as drawn): in a salto the
+ * gymnast moves too far between stills. Sliding views along her path from one still to the next
+ * gained 1 % at 2.5 times the cost.
+ */
+export function createFrameTracker(width: number, height: number) {
+  // Gymnasts start each pass upright (`framePasses`).
+  let angle = 0;
+
+  /** @param around the live poses around this frame (`liveAround`) */
+  return async function next(
+    around: [Pose, Pose] | null,
+    detect: DetectView,
+  ): Promise<Pose | null> {
+    if (!around) return null;
+    const [nearer, other] = around;
+    const center = centerPx(nearer, width, height);
+    const gymnastSize = (extent(nearer, width, height) + extent(other, width, height)) / 2;
+    const size = Math.max(VIEW_SCALE * gymnastSize, MIN_VIEW * height);
+
+    async function at(viewAngle: number) {
+      // No distance limit: RTMPose draws whoever the view is centred on, and the live poses
+      // hold the view on the gymnast in every frame.
+      const pose = nearest(
+        await detect({ center, size, angle: viewAngle }),
+        center,
+        width,
+        height,
+        Infinity,
+      );
+      if (!pose) return null;
+      const upright =
+        Math.abs(wrap(bodyAngle(pose, width, height) - viewAngle)) < MAX_TURN &&
+        visibility(pose) > MIN_VISIBILITY;
+      return { pose, score: visibility(pose) + (upright ? 1 : 0), upright };
+    }
+
+    let best = await at(angle);
+    for (const turn of [Math.PI, Math.PI / 2, -Math.PI / 2]) {
+      if (best?.upright) break;
+      const found = await at(angle + turn);
+      if (found && (!best || found.score > best.score)) best = found;
+    }
+    if (!best) return null;
+    angle = bodyAngle(best.pose, width, height);
+    return best.pose;
+  };
+}
+
+/**
+ * The order video frames are computed in: from the routine's start to the end, then from the
+ * clip's start to the routine's; both forwards (decoding a video backwards is slow), and the
+ * gymnast is upright where each begins. The part the replay loops is ready soonest this way.
+ */
+export function framePasses<T extends { time: number }>(frames: T[], routineStartMs: number) {
+  const start = frames.findIndex((frame) => frame.time >= routineStartMs);
+  const split = start === -1 ? 0 : start;
+  return [frames.slice(split), frames.slice(0, split)].filter((pass) => pass.length > 0);
+}
+
+/**
  * Maps a point from MediaPipe's output (normalized to the turned view) back to frame pixels.
  * The view shows the frame turned by `-angle` around `center`, scaled to `size`.
  */

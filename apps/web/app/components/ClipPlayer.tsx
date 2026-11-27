@@ -79,7 +79,8 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
   const [playing, setPlaying] = useState(false);
   // Half speed by default: elements are fast, and at 60 fps recording it still plays smoothly.
   const [speed, setSpeed] = useState(0.5);
-  const [skeleton, setSkeleton] = useState(true);
+  // Off until switched on: the replay skeleton isn't reliable enough yet to show by default.
+  const [skeleton, setSkeleton] = useState(false);
   const [timeMs, setTimeMs] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);

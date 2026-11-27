@@ -1,12 +1,15 @@
 import { posesInArea } from '@nomol/core/detection/camera-frame';
-import type { Pose } from '@nomol/core/detection/pose';
 import { insertFrame, routineRange, type Clip, type ClipFrame } from '@nomol/core/recording/clip';
-import { createTracker, posesFromView, skeletonPasses } from '@nomol/core/skeleton/rotation';
+import {
+  createFrameTracker,
+  framePasses,
+  liveAround,
+  posesFromView,
+} from '@nomol/core/skeleton/rotation';
 import {
   createSkeletonLandmarker,
   type SkeletonLandmarker,
   type SkeletonModel,
-  type StillSize,
 } from '@nomol/native-modules';
 import { finishSkeleton, loadPendingSkeleton, saveSkeleton } from './clip-store';
 
@@ -30,11 +33,11 @@ export type SkeletonJob = {
 };
 
 /**
- * Computes the replay skeleton from the frames saved while recording, one clip after the other,
- * as the web app does (`skeleton/rotation.ts` in core): a pose model (`MODEL`) in native code on
- * views turned so the gymnast appears upright. The JS thread only decides which views to look at.
- * Stored as it goes; after a restart the done frames are fed back to the tracker instead of
- * being detected again, which puts it where it was.
+ * Computes the replay skeleton on every frame of each clip's video, one clip after the other
+ * (`createFrameTracker` in core): a pose model (`MODEL`) in native code on views centred on the
+ * live tracking and turned so the gymnast appears upright. The JS thread only decides which
+ * views to look at. Stored as it goes; after a restart the done frames are fed back to the
+ * tracker instead of being detected again, which puts it where it was.
  */
 export function createSkeletonRefiner() {
   let queue = Promise.resolve();
@@ -53,75 +56,62 @@ export function createSkeletonRefiner() {
     const { clip } = job;
     const pending = await loadPendingSkeleton(clip.id);
     if (!pending || job.isCancelled()) return;
-    const { samples, done } = pending;
-    job.onProgress({ stage: 'compute', percent: Math.floor((done / samples.length) * 100) });
+    const { done } = pending;
     landmarker ??= load();
     // A failed load is tried again with the next clip.
     const target = await landmarker.catch((error: unknown) => {
       landmarker = null;
       throw error;
     });
+    const video = await target.openVideo(pending.video);
+    const total = Math.max(1, video.times.length);
+    job.onProgress({ stage: 'compute', percent: Math.floor((done / total) * 100) });
+    const live = [...clip.frames].sort((a, b) => a.time - b.time);
+    const frames = video.times.map((time, index) => ({ time, index }));
     const stored = new Map(clip.skeleton.map((frame) => [frame.time, frame.pose]));
     let skeleton = clip.skeleton;
-    let index = 0;
+    let count = 0;
     let savedAt = Date.now();
 
-    for (const pass of skeletonPasses(samples, routineRange(clip).startMs)) {
-      // Saved in the background while recording, so some may be missing; `detect` skips those.
-      let size: StillSize | null = null;
-      for (const sample of pass) {
-        size = await target.open(pending.still(sample)).catch(() => null);
-        if (size) break;
-      }
-      // Gymnasts start each pass upright. Without any still nothing is detected in the pass, so
-      // the size doesn't matter.
-      const next = createTracker(size?.width ?? 1, size?.height ?? 1);
-      for (const sample of pass) {
+    for (const pass of framePasses(frames, routineRange(clip).startMs)) {
+      const next = createFrameTracker(video.width, video.height);
+      for (const frame of pass) {
         await unpaused;
         if (job.isCancelled()) return;
-        if (index < done) {
-          const pose = stored.get(sample.time);
-          await next(sample.tracked, () => (pose ? [pose] : []));
+        const around = liveAround(live, frame.time);
+        if (count < done || !around) {
+          const pose = stored.get(frame.time);
+          await next(around, () => (pose ? [pose] : []));
         } else {
-          const pose = await detect(target, next, sample.tracked, pending.still(sample));
+          await target.readFrame(frame.index);
+          const pose = await next(around, async (view) =>
+            posesFromView(
+              posesInArea(
+                await target.detect(view.center.x, view.center.y, view.size, view.angle),
+                VIEW,
+              ),
+              view,
+              video.width,
+              video.height,
+            ),
+          );
           if (pose) {
-            const frame = { time: sample.time, pose };
             skeleton = insertFrame(
               skeleton.filter((other) => other.time !== frame.time),
-              frame,
+              { time: frame.time, pose },
             );
             job.onSkeleton(skeleton);
           }
         }
-        index++;
-        job.onProgress({ stage: 'compute', percent: Math.floor((index / samples.length) * 100) });
-        if (index > done && Date.now() - savedAt > SAVE_EVERY_MS) {
-          await saveSkeleton(clip.id, skeleton, index);
+        count++;
+        job.onProgress({ stage: 'compute', percent: Math.floor((count / total) * 100) });
+        if (count > done && Date.now() - savedAt > SAVE_EVERY_MS) {
+          await saveSkeleton(clip.id, skeleton, count);
           savedAt = Date.now();
         }
       }
     }
     if (!job.isCancelled()) await finishSkeleton(clip.id, skeleton);
-  }
-
-  /** The gymnast's pose in a saved frame. */
-  async function detect(
-    target: SkeletonLandmarker,
-    next: ReturnType<typeof createTracker>,
-    tracked: Pose | null,
-    still: string,
-  ) {
-    const size = await target.open(still).catch(() => null);
-    // Saved in the background while recording, so the last one may be missing.
-    if (!size) return next(tracked, () => []);
-    return next(tracked, async (view) =>
-      posesFromView(
-        posesInArea(await target.detect(view.center.x, view.center.y, view.size, view.angle), VIEW),
-        view,
-        size.width,
-        size.height,
-      ),
-    );
   }
 
   return {

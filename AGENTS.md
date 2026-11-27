@@ -67,14 +67,16 @@ Requirements, as agreed with the owner:
   live picture over it, where it can be dragged anywhere; a tap on it goes live. A tap on the replay
   shows or hides the controls (Android so far). The timeline marks the looped routine. Speeds ¼× / ½× (default) / 1×, frame steps (1 and 5), pinch zoom (double tap resets), skeleton overlay (off until switched on; not reliable enough yet), the head as a line from
   between the shoulders to the nose (no face details), each point below MediaPipe's visibility
-  0.5 left out on its own (`skeletonPoints`: a visible wrist stays when its elbow is hidden); left side
+  0.5 (RTMPose's score 0.4 on Android, see Detection notes) left out on its own
+  (`skeletonPoints`: a visible wrist stays when its elbow is hidden); left side
   warm, right side cool, arms lighter than legs. A beep sounds when a recording starts (unless switched off) and the camera's light blinks
   for 0.5 s (where it has one: not front cameras, not on iPhone). The replay
-  skeleton is computed after the recording (MediaPipe on turned frames, see Stack) with a progress
-  bar above the timeline; parts not computed yet show no skeleton (never the live one, it's wrong
-  upside down). Its computation is switched off for now (`COMPUTE_SKELETON` in both apps'
-  `use-clips.ts`) until it is good enough to use; the frames for it are still saved while
-  recording, and the "Skelett" switch only shows for clips that have one.
+  skeleton is computed after the recording (Android: RTMPose on every video frame; web: MediaPipe
+  on turned stills, see Stack) with a progress bar above the timeline; parts not computed yet
+  show no skeleton (never the live one, it's wrong upside down). Its computation is on in the
+  Android app and switched off in the web app (`COMPUTE_SKELETON` in both apps' `use-clips.ts`)
+  until it is good enough there; the frames for it are still saved while recording, and the
+  "Skelett" switch only shows for clips that have one.
 - **Clips:** recordings as a strip with one thumbnail each. All kept on the device
   (IndexedDB, persistent storage requested) until deleted with two taps; no automatic deletion,
   they're test footage for later; or all at once in the settings. Clips are exportable as video + `.nomol.txt` (JSON; Chrome on
@@ -215,21 +217,27 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   match the video); detected frames in BOOTTIME, the encoder in MONOTONIC. Timestamps after a
   suspend and automatic starts still need a person moving in front of it. While recording, the frame worklet saves a still every 100 ms
   (`detect(..., stillPath)`: the frame already converted for detection, turned upright but not
-  mirrored, long side 640, JPEG written on a background thread) with the tracked pose, for the replay skeleton
-  and the thumbnail (the still nearest the routine's middle). While buffering it keeps the last
+  mirrored, long side 640, JPEG written on a background thread) with the tracked pose, for the
+  thumbnail (the still nearest the routine's middle). While buffering it keeps the last
   3 s of detections and saves stills into the cache while someone is in the picture; on an
   automatic start the runner is traced back over them (core's `tracePreroll`, as in the web
-  app) and their poses and stills join the clip, so the run-up gets a skeleton too.
-- Android replay skeleton (`src/lib/skeleton.ts`): the web's pipeline with the same core logic
-  (`createTracker`, `skeletonPasses`, `posesFromView`), one clip after the other, paused while
-  recording. Kotlin (`HybridSkeletonLandmarker`) is only a primitive: `open(still)` decodes a
-  still, and `detect(centre, size, angle)` cuts the turned view out of it (the web worker's
+  app) and their poses and stills join the clip.
+- Android replay skeleton (`src/lib/skeleton.ts`): on every frame of the clip's video (~28 per
+  second; on stills, 10 per second, a salto moved too far between them), one clip after the
+  other, paused while recording. Core's `createFrameTracker` puts one view per frame on the
+  torso centre of the nearer live pose (`liveAround`; none where the live poses are more than
+  200 ms apart), sized by both, at the last body angle, trying 180° and ±90° when the gymnast
+  isn't upright in it; forwards from the routine's start, then forwards over the wait before it
+  (`framePasses`). Kotlin (`HybridSkeletonLandmarker`) is only a primitive: `openVideo` returns
+  the frame times (`MediaExtractor`, ms from the first frame, the same times as the recording's
+  poses) and upright size, `readFrame(index)` decodes a frame (`MediaMetadataRetriever`, 8 at a
+  time), and `detect(centre, size, angle)` cuts the turned view out of it (the web worker's
   canvas transform as an Android `Matrix`) and returns landmarks normalized to the view, on Nitro's
   background threads (`Promise.async`). Since those answer asynchronously, core's tracker takes
   a detector returning a promise. The JS thread only picks views. Progress is stored every 3 s:
   the skeleton into the clip's `.nomol.txt` (written beside it and moved over it, so a closed
-  app can't leave a cut-off JSON) and the number of done stills in `skeleton-done.json`. On the
-  next start it continues there; the done stills' stored results are fed back to the tracker
+  app can't leave a cut-off JSON) and the number of done frames in `skeleton-done.json`. On the
+  next start it continues there; the done frames' stored results are fed back to the tracker
   instead of being detected again, which restores its state exactly (tested in core). Once
   complete, `stills/`, `samples.json` and `skeleton-done.json` are deleted (the thumbnail
   stays): the web app keeps its frames only in memory, so nothing needs them afterwards. The
@@ -564,6 +572,18 @@ The thresholds were tuned on a single demo video. Real gym data will likely need
   or the one near the app's last sighting, not always the gymnast the app recorded); 11 % had
   no pose, mostly without a live pose to centre on. So the views follow the live tracking well;
   its own mistakes and RTMPose's scores below 0.5 are what remain.
+- Replay skeleton on video frames, November 26 2026 (24 Sprung clips with saltos, 113 labelled
+  frames where the labelled person is the gymnast, 95 of them with live poses around; the rest
+  have no view to look at). Most misses on stills came from timing: the skeleton drawn between
+  two stills (`poseAt`) was a salto's step behind. RTMPose-m on every video frame at the nearer
+  live pose's centre hit 70 % of the points at score 0.5 (upside down 75 %), the stills-based
+  skeleton as drawn 60 %. Tried and worse or no better: views led by the replay skeleton's own
+  last pose, a smoothed live centre, a view over both neighbouring stills' boxes (+4 points on
+  stills only), sliding windows between the stills (+1 point at 2.5–4× the cost). Threshold for
+  drawing (points hit / drawn points right / wrong points per frame): 0.5 70 % / 82 % / 2.0,
+  0.4 76 % / 80 % / 2.4, 0.3 79 % / 79 % / 2.7; the app draws from 0.4 (`MIN_SCORE` in
+  `SkeletonOverlay.tsx`). On the Pixel 8 two of these clips gave the laptop's frame times
+  exactly and poses a median 0.0011 image heights apart (p99 0.003).
 - Floor and Sprung, Android, November 20 2026 (122 clips on the phone, 64 at Sprung, ~30 on the
   floor track with a zone at each end; failed signs and missed triggers leave no clip, so they
   were found through button starts and long clips). Floor: in button-started clips a girl was

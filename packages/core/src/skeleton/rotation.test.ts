@@ -3,8 +3,11 @@ import { torsoCenter, type Pose } from '../detection/pose';
 import { makePose } from '../tests/poses';
 import {
   bodyAngle,
+  createFrameTracker,
   createTracker,
+  framePasses,
   fromView,
+  liveAround,
   posesFromView,
   skeletonPasses,
   type View,
@@ -112,6 +115,89 @@ describe('createTracker', () => {
     expect(await next(gymnast, (view) => Promise.resolve(fakeDetector(gymnast)(view)))).toBe(
       gymnast,
     );
+  });
+});
+
+describe('liveAround', () => {
+  const a = makePose({ x: 0.3, feetY: 0.8 });
+  const b = makePose({ x: 0.4, feetY: 0.8 });
+  const frames = [
+    { time: 0, pose: a },
+    { time: 100, pose: b },
+    { time: 400, pose: a },
+  ];
+
+  it('gives the nearer live pose first', () => {
+    expect(liveAround(frames, 30)).toEqual([a, b]);
+    expect(liveAround(frames, 70)).toEqual([b, a]);
+    expect(liveAround(frames, 100)).toEqual([b, b]);
+  });
+
+  it('gives nothing outside the live poses or across a long gap', () => {
+    expect(liveAround(frames, -10)).toBeNull();
+    expect(liveAround(frames, 450)).toBeNull();
+    expect(liveAround(frames, 250)).toBeNull();
+  });
+});
+
+describe('createFrameTracker', () => {
+  it('keeps a gymnast going into a handstand and back the right way up', async () => {
+    const next = createFrameTracker(W, H);
+    const angles = [0, 0.4, 0.9, 1.5, 2.1, 2.7, Math.PI, Math.PI, 2.6, 1.9, 1.2, 0.5, 0];
+    for (const angle of angles) {
+      const truth = turned(gymnast, angle);
+      // The live skeleton may be flipped; only its torso centre and size are used.
+      const live = turned(truth, Math.PI);
+      const pose = await next([live, live], fakeDetector(truth));
+      expect(pose).not.toBeNull();
+      expect(angleDiff(bodyAngle(pose!, W, H), angle)).toBeLessThan(0.01);
+    }
+  });
+
+  it('takes the skeleton the view is centred on, not someone else in it', async () => {
+    const next = createFrameTracker(W, H);
+    expect(await next([gymnast, gymnast], fakeDetector(gymnast))).toBe(gymnast);
+  });
+
+  it('draws nothing without live poses around the frame', async () => {
+    const next = createFrameTracker(W, H);
+    expect(await next(null, fakeDetector(gymnast))).toBeNull();
+  });
+
+  it('picks up where it left off when fed its earlier results', async () => {
+    const angles = [0, 0.5, 1.1, 1.7, 2.3, 2.9, Math.PI, 2.5];
+    const first = createFrameTracker(W, H);
+    const results: (Pose | null)[] = [];
+    for (const angle of angles) {
+      const truth = turned(gymnast, angle);
+      results.push(await first([truth, truth], fakeDetector(truth)));
+    }
+    const resumed = createFrameTracker(W, H);
+    for (const [i, angle] of angles.entries()) {
+      const truth = turned(gymnast, angle);
+      const stored = results[i];
+      const pose =
+        i < 5
+          ? await resumed([truth, truth], () => (stored ? [stored] : []))
+          : await resumed([truth, truth], fakeDetector(truth));
+      expect(pose).toEqual(stored);
+    }
+  });
+});
+
+describe('framePasses', () => {
+  const frames = [0, 100, 200, 300, 400].map((time) => ({ time }));
+
+  it('goes forwards from the routine start, then forwards over the wait', () => {
+    expect(framePasses(frames, 250)).toEqual([
+      [{ time: 300 }, { time: 400 }],
+      [{ time: 0 }, { time: 100 }, { time: 200 }],
+    ]);
+  });
+
+  it('goes forwards through all when the routine starts first or never', () => {
+    expect(framePasses(frames, 0)).toEqual([frames]);
+    expect(framePasses(frames, 1000)).toEqual([frames]);
   });
 });
 

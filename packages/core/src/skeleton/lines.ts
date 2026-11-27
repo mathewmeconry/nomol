@@ -1,4 +1,4 @@
-import { LM, isVisible, type Point, type Pose } from '../detection/pose';
+import { LM, MIN_VISIBILITY, isVisibleAt, type Point, type Pose } from '../detection/pose';
 
 /**
  * Left is warm, right is cool, so sides stay apparent when the gymnast turns or flips; arms are
@@ -34,11 +34,14 @@ const BONES: [number, number, Limb][] = [
  * between the shoulders to the nose, also upside down; face details aren't drawn (the owner cares
  * about the head, not the face, and they aren't labelled for training either).
  */
-export function skeletonLines(pose: Pose): [Point, Point, string][] {
-  const lines: [Point, Point, string][] = BONES.filter(([a, b]) => isVisible(pose, a, b)).map(
-    ([a, b, limb]) => [pose[a], pose[b], LIMB_COLORS[limb]],
-  );
-  if (isVisible(pose, LM.nose, LM.leftShoulder, LM.rightShoulder)) {
+export function skeletonLines(
+  pose: Pose,
+  minVisibility = MIN_VISIBILITY,
+): [Point, Point, string][] {
+  const lines: [Point, Point, string][] = BONES.filter(([a, b]) =>
+    isVisibleAt(minVisibility, pose, a, b),
+  ).map(([a, b, limb]) => [pose[a], pose[b], LIMB_COLORS[limb]]);
+  if (isVisibleAt(minVisibility, pose, LM.nose, LM.leftShoulder, LM.rightShoulder)) {
     const neck = {
       x: (pose[LM.leftShoulder].x + pose[LM.rightShoulder].x) / 2,
       y: (pose[LM.leftShoulder].y + pose[LM.rightShoulder].y) / 2,
@@ -66,10 +69,10 @@ const POINT_LIMBS: [number, Limb][] = [
 
 /**
  * The skeleton's dots: every visible point, also one whose neighbours are hidden (a wrist next
- * to an elbow MediaPipe can't see). Only points below its visibility threshold are left out.
+ * to an elbow MediaPipe can't see). Only points below the visibility threshold are left out.
  */
-export function skeletonPoints(pose: Pose): [Point, string][] {
-  return POINT_LIMBS.filter(([i]) => isVisible(pose, i)).map(([i, limb]) => [
+export function skeletonPoints(pose: Pose, minVisibility = MIN_VISIBILITY): [Point, string][] {
+  return POINT_LIMBS.filter(([i]) => isVisibleAt(minVisibility, pose, i)).map(([i, limb]) => [
     pose[i],
     LIMB_COLORS[limb],
   ]);

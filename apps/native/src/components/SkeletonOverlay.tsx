@@ -6,6 +6,12 @@ const LINE = 3.5;
 /** A dark outline keeps the colours readable on bright mats and walls. */
 const OUTLINE = 6;
 const DOT = 8;
+/**
+ * RTMPose's scores, not MediaPipe's visibility: on 95 hand-labelled Sprung frames, 0.4 instead
+ * of 0.5 drew 5 % more of the points right for 0.4 more wrong ones per frame (82 % of the drawn
+ * points right either way); points below 0.3 added nothing.
+ */
+const MIN_SCORE = 0.4;
 
 /** A line from `a` to `b` (in points) as a turned view; no drawing library needed. */
 function Line({ a, b, width, color }: { a: Point; b: Point; width: number; color: string }) {
@@ -39,7 +45,7 @@ export default function SkeletonOverlay({
   width: number;
   height: number;
 }) {
-  const lines = skeletonLines(pose).map(
+  const lines = skeletonLines(pose, MIN_SCORE).map(
     ([a, b, color]) =>
       [{ x: a.x * width, y: a.y * height }, { x: b.x * width, y: b.y * height }, color] as const,
   );
@@ -56,7 +62,7 @@ export default function SkeletonOverlay({
       {lines.map(([a, b, color], i) => (
         <Line key={`l${i}`} a={a} b={b} width={LINE} color={color} />
       ))}
-      {skeletonPoints(pose).map(([p, color], i) => (
+      {skeletonPoints(pose, MIN_SCORE).map(([p, color], i) => (
         <View
           key={`d${i}`}
           style={[

@@ -10,7 +10,7 @@ export type { Detection, Model } from './specs/PoseLandmarker.nitro';
 export type {
   SkeletonLandmarker,
   SkeletonModel,
-  StillSize,
+  VideoFrames,
 } from './specs/SkeletonLandmarker.nitro';
 
 export function createPoseLandmarker(): PoseLandmarker {

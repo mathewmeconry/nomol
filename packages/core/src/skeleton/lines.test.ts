@@ -30,4 +30,12 @@ describe('skeletonPoints', () => {
     expect(points.map(([p]) => p)).not.toContain(pose[LM.leftElbow]);
     expect(skeletonLines(pose).filter(([, , c]) => c === LIMB_COLORS.leftArm)).toHaveLength(0);
   });
+
+  it('draws points down to a lower threshold when given one (RTMPose scores)', () => {
+    const pose = makePose({ x: 0.5, feetY: 0.9 });
+    pose[LM.leftElbow] = { ...pose[LM.leftElbow], visibility: 0.45 };
+    expect(skeletonPoints(pose)).toHaveLength(12);
+    expect(skeletonPoints(pose, 0.4)).toHaveLength(13);
+    expect(skeletonLines(pose, 0.4)).toHaveLength(13);
+  });
 });

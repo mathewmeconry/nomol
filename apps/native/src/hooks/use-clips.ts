@@ -3,11 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { deleteAllClips, deleteClip, loadClips } from '../lib/clip-store';
 import { createSkeletonRefiner, type SkeletonProgress } from '../lib/skeleton';
 
-/**
- * Switched off until the replay skeleton is good enough to use: computing it only cost the phone
- * power. The stills for it are still saved while recording and kept until it is computed.
- */
-const COMPUTE_SKELETON = false;
+/** The replay skeleton, computed on the video's frames after recording. */
+const COMPUTE_SKELETON = true;
 
 /**
  * All clips, newest first, kept on the device until deleted by hand (they're test footage too),
