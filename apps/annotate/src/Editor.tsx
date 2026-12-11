@@ -7,11 +7,11 @@ import {
   type WheelEvent,
 } from 'react';
 import { cn } from 'cn';
-import { LIMB_COLORS } from '@nomol/core/skeleton/lines';
 import { Skeleton } from './Skeleton';
 import {
   KEYPOINT_NAMES,
   LABELLED,
+  LIMB_COLORS,
   fromCandidate,
   nextLabelled,
   swapSides,

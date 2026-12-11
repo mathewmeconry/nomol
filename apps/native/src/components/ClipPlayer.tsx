@@ -1,5 +1,5 @@
 import type { Point } from '@nomol/core/detection/pose';
-import { frameDuration, poseAt, routineRange, type Clip } from '@nomol/core/recording/clip';
+import { frameDuration, routineRange, type Clip } from '@nomol/core/recording/clip';
 import { FULL_VIEW, zoomView, type View as Zoom } from '@nomol/core/zoom';
 import { useEvent, useEventListener } from 'expo';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
@@ -17,8 +17,6 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { exportClip } from '../lib/clip-store';
-import type { SkeletonProgress } from '../lib/skeleton';
-import SkeletonOverlay from './SkeletonOverlay';
 import { colors, type Frame } from './theme';
 import Timeline from './Timeline';
 
@@ -36,11 +34,6 @@ const STEPS = [
   { frames: 5, Icon: ChevronsRight, name: '5 Bilder vor' },
 ];
 
-const SKELETON_TEXT: Record<SkeletonProgress['stage'], string> = {
-  compute: 'Skelett wird berechnet …',
-  failed: 'Skelett konnte nicht berechnet werden.',
-};
-
 const CONTROLS_HIDE_MS = 3000;
 /**
  * A newer clip takes over once this one has been on screen this long, whatever its length, and
@@ -49,7 +42,7 @@ const CONTROLS_HIDE_MS = 3000;
  */
 const WATCH_MS = 60_000;
 const UNTOUCHED_MS = 10_000;
-/** Often enough for a smooth timeline and skeleton. */
+/** Often enough for a smooth timeline. */
 const TIME_UPDATE_S = 1 / 30;
 const DOUBLE_TAP_MS = 300;
 /** Finger movement that still counts as a tap. */
@@ -86,45 +79,8 @@ function fingers(points: Point[]) {
   };
 }
 
-/**
- * The skeleton for the frame on screen. Drawn at the time of expo-video's `timeUpdate` events it
- * trailed the picture: on a Pixel 8 they reached the JS thread (which also runs live detection)
- * a median 83 ms of video late at ½×, sometimes seconds. Reading `currentTime` takes ~0.2 ms, so
- * while playing it is read on every animation frame, as the web app does.
- */
-function SyncedSkeleton({
-  clip,
-  player,
-  timeMs,
-  playing,
-  width,
-  height,
-}: {
-  clip: Clip;
-  player: VideoPlayer;
-  /** Where a seek or the last time update put it, while paused. */
-  timeMs: number;
-  playing: boolean;
-  width: number;
-  height: number;
-}) {
-  const [playingMs, setPlayingMs] = useState(timeMs);
-  useEffect(() => {
-    if (!playing) return;
-    let frame = requestAnimationFrame(function tick() {
-      setPlayingMs(player.currentTime * 1000);
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [player, playing]);
-  const pose = poseAt(clip.skeleton, playing ? playingMs : timeMs);
-  return pose && <SkeletonOverlay pose={pose} width={width} height={height} />;
-}
-
 type Props = {
   clip: Clip;
-  /** While the skeleton is being computed; frames without one show no skeleton yet. */
-  skeletonProgress: SkeletonProgress | null;
   /** Where the clip's picture fits on the screen. */
   picture: Frame;
   /** The list of recent clips, shown above the controls. */
@@ -138,12 +94,11 @@ type Props = {
 };
 
 /**
- * Plays a clip's routine in a loop, with slow motion, frame stepping, pinch zoom and the replay
- * skeleton on top. Render it with `key={clip.id}` so switching clips starts fresh.
+ * Plays a clip's routine in a loop, with slow motion, frame stepping and pinch zoom. Render it
+ * with `key={clip.id}` so switching clips starts fresh.
  */
 export default function ClipPlayer({
   clip,
-  skeletonProgress,
   picture,
   clipStrip,
   newerClip,
@@ -163,8 +118,6 @@ export default function ClipPlayer({
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const [timeMs, setTimeMs] = useState(routine.startMs);
-  // Off until switched on: the replay skeleton isn't reliable enough yet to show by default.
-  const [skeleton, setSkeleton] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -321,7 +274,6 @@ export default function ClipPlayer({
         onResponderMove={onPinchMove}
         onResponderRelease={onPinchEnd}
       >
-        {/* Zoomed by size rather than a transform, so the skeleton's lines stay thin. */}
         <View pointerEvents="none" style={[styles.zoomed, zoomed]}>
           <VideoView
             player={player}
@@ -330,16 +282,6 @@ export default function ClipPlayer({
             contentFit="fill"
             surfaceType="textureView"
           />
-          {skeleton && (
-            <SyncedSkeleton
-              clip={clip}
-              player={player}
-              timeMs={timeMs}
-              playing={isPlaying}
-              width={zoomed.width}
-              height={zoomed.height}
-            />
-          )}
         </View>
       </View>
 
@@ -359,21 +301,6 @@ export default function ClipPlayer({
         onStartShouldSetResponder={() => true}
       >
         {clipStrip}
-        {skeletonProgress && (
-          <View style={styles.progressRow} accessibilityRole="progressbar">
-            <Text style={styles.progressText}>{SKELETON_TEXT[skeletonProgress.stage]}</Text>
-            {skeletonProgress.stage !== 'failed' && (
-              <>
-                <View style={styles.progressTrack}>
-                  <View style={[styles.progressBar, { width: `${skeletonProgress.percent}%` }]} />
-                </View>
-                <Text style={[styles.progressText, styles.mono, styles.percent]}>
-                  {skeletonProgress.percent} %
-                </Text>
-              </>
-            )}
-          </View>
-        )}
         <Timeline
           valueMs={timeMs}
           durationMs={clip.durationMs}
@@ -422,16 +349,6 @@ export default function ClipPlayer({
           >
             <Text style={[styles.text, styles.mono]}>{speedLabel}</Text>
           </Pressable>
-          {clip.skeleton.length > 0 && (
-            <Pressable
-              style={[styles.button, skeleton && styles.on]}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: skeleton }}
-              onPress={() => setSkeleton(!skeleton)}
-            >
-              <Text style={[styles.text, skeleton && { color: colors.sky }]}>Skelett</Text>
-            </Pressable>
-          )}
           <Text style={[styles.time, styles.mono]}>
             {formatTime(timeMs)} / {formatTime(clip.durationMs)}
           </Text>
@@ -499,21 +416,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
   primary: { width: 60, backgroundColor: colors.text },
-  on: { borderWidth: 1, borderColor: colors.sky },
   destructive: { backgroundColor: colors.destructive },
   text: { color: colors.text, fontSize: 14, fontWeight: '600' },
   mono: { fontFamily: 'monospace' },
   time: { color: '#cbd5e1', fontSize: 12 },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  progressText: { color: '#cbd5e1', fontSize: 12 },
-  progressTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 3,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  progressBar: { height: '100%', backgroundColor: colors.text },
-  percent: { width: 40, textAlign: 'right' },
   spacer: { flex: 1 },
 });

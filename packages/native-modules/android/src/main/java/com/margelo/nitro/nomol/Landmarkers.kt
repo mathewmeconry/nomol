@@ -16,23 +16,23 @@ private const val TAG = "NomolPose"
 private const val MAX_POSES = 4
 
 /**
- * A pose landmarker on a bundled model (`pose_landmarker_<name>.task`). The GPU delegate is much
- * faster but may not work on every phone, failing either when created or only at the first
- * detection; either way the landmarker is created again on the CPU, once. Not thread-safe.
+ * A pose landmarker on a bundled model (`pose_landmarker_<name>.task`), in VIDEO mode. The GPU
+ * delegate is much faster but may not work on every phone, failing either when created or only at
+ * the first detection; either way the landmarker is created again on the CPU, once. Not
+ * thread-safe.
  */
 internal class Landmarker(
   name: String,
-  private val mode: RunningMode,
 ) {
   private val model = readAsset("pose_landmarker_$name.task")
   private var delegate = Delegate.GPU
   private var landmarker =
     try {
-      createLandmarker(model, mode, Delegate.GPU)
+      createLandmarker(model, Delegate.GPU)
     } catch (e: Exception) {
       Log.w(TAG, "GPU delegate failed, using CPU", e)
       delegate = Delegate.CPU
-      createLandmarker(model, mode, Delegate.CPU)
+      createLandmarker(model, Delegate.CPU)
     }
 
   fun <T> run(detect: (PoseLandmarker) -> T): T =
@@ -43,7 +43,7 @@ internal class Landmarker(
       Log.w(TAG, "GPU delegate failed while detecting, using CPU", e)
       landmarker.close()
       delegate = Delegate.CPU
-      landmarker = createLandmarker(model, mode, Delegate.CPU)
+      landmarker = createLandmarker(model, Delegate.CPU)
       detect(landmarker)
     }
 
@@ -52,14 +52,13 @@ internal class Landmarker(
 
 private fun createLandmarker(
   model: ByteBuffer,
-  mode: RunningMode,
   delegate: Delegate,
 ): PoseLandmarker {
   val options =
     PoseLandmarker.PoseLandmarkerOptions
       .builder()
       .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(model).setDelegate(delegate).build())
-      .setRunningMode(mode)
+      .setRunningMode(RunningMode.VIDEO)
       .setNumPoses(MAX_POSES)
       .build()
   return PoseLandmarker.createFromOptions(context(), options)
@@ -67,11 +66,9 @@ private fun createLandmarker(
 
 /** Read into memory: MediaPipe can't open compressed assets by path. */
 private fun readAsset(name: String): ByteBuffer {
-  val bytes = readAssetBytes(name)
+  val bytes = context().assets.open(name).use { it.readBytes() }
   return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { rewind() }
 }
-
-internal fun readAssetBytes(name: String) = context().assets.open(name).use { it.readBytes() }
 
 private fun context() = NitroModules.applicationContext ?: throw Error("No application context")
 

@@ -1,6 +1,5 @@
 import { boundingBox, type Pose } from '@nomol/core/detection/pose';
 import type { Zone } from '@nomol/core/detection/zone';
-import { skeletonLines, skeletonPoints } from '@nomol/core/skeleton/lines';
 import { startFigure } from '@nomol/core/start-figure';
 
 /**
@@ -20,31 +19,6 @@ export function prepareCanvas(canvas: HTMLCanvasElement) {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
   return { ctx, width, height };
-}
-
-export function drawSkeleton(ctx: CanvasRenderingContext2D, pose: Pose, w: number, h: number) {
-  const lines = skeletonLines(pose);
-  ctx.lineCap = 'round';
-  // A dark outline keeps the colours readable on bright mats and walls.
-  for (const [width, outline] of [
-    [6, true],
-    [3.5, false],
-  ] as const) {
-    ctx.lineWidth = width;
-    for (const [a, b, color] of lines) {
-      ctx.strokeStyle = outline ? 'rgba(0, 0, 0, 0.55)' : color;
-      ctx.beginPath();
-      ctx.moveTo(a.x * w, a.y * h);
-      ctx.lineTo(b.x * w, b.y * h);
-      ctx.stroke();
-    }
-  }
-  for (const [p, color] of skeletonPoints(pose)) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(p.x * w, p.y * h, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
 }
 
 export function drawZone(ctx: CanvasRenderingContext2D, zone: Zone, w: number, h: number) {

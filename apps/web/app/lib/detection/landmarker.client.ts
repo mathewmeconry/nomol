@@ -24,13 +24,13 @@ function importScriptsSync(...urls: (string | URL)[]) {
  * A MediaPipe pose landmarker, in a worker: on the page its detection blocked drawing, and on a
  * warm phone a frame takes 100–250 ms.
  */
-export async function createLandmarker(model: Uint8Array, runningMode: 'VIDEO' | 'IMAGE') {
+export async function createLandmarker(model: Uint8Array) {
   self.importScripts = importScriptsSync;
   const vision = await FilesetResolver.forVisionTasks(WASM_URL);
   const options = (delegate: 'GPU' | 'CPU') =>
     PoseLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetBuffer: model, delegate },
-      runningMode,
+      runningMode: 'VIDEO',
       numPoses: MAX_POSES,
     });
   // The GPU delegate is much faster but can fail to start on some devices. Note that MediaPipe

@@ -65,18 +65,8 @@ Requirements, as agreed with the owner:
   (whatever its length), plays, and nobody touched the screen for 10 s (Android so far). The
   replay fills the screen with its controls over it (they fade during playback) and the small
   live picture over it, where it can be dragged anywhere; a tap on it goes live. A tap on the replay
-  shows or hides the controls (Android so far). The timeline marks the looped routine. Speeds ¼× / ½× (default) / 1×, frame steps (1 and 5), pinch zoom (double tap resets), skeleton overlay (off until switched on; not reliable enough yet), the head as a line from
-  between the shoulders to the nose (no face details), each point below MediaPipe's visibility
-  0.5 (RTMPose's score 0.4 on Android, see Detection notes) left out on its own
-  (`skeletonPoints`: a visible wrist stays when its elbow is hidden); left side
-  warm, right side cool, arms lighter than legs. A beep sounds when a recording starts (unless switched off) and the camera's light blinks
-  for 0.5 s (where it has one: not front cameras, not on iPhone). The replay
-  skeleton is computed after the recording (Android: RTMPose on every video frame; web: MediaPipe
-  on turned stills, see Stack) with a progress bar above the timeline; parts not computed yet
-  show no skeleton (never the live one, it's wrong upside down). Its computation is on in the
-  Android app and switched off in the web app (`COMPUTE_SKELETON` in both apps' `use-clips.ts`)
-  until it is good enough there; the web app still saves the frames for it while recording, and
-  the "Skelett" switch only shows for clips that have one.
+  shows or hides the controls (Android so far). The timeline marks the looped routine. Speeds ¼× / ½× (default) / 1×, frame steps (1 and 5), pinch zoom (double tap resets). A beep sounds when a recording starts (unless switched off) and the camera's light blinks
+  for 0.5 s (where it has one: not front cameras, not on iPhone).
 - **Clips:** recordings as a strip with one thumbnail each. All kept on the device
   (IndexedDB, persistent storage requested) until deleted with two taps; no automatic deletion,
   they're test footage for later; or all at once in the settings. Clips are exportable as video + `.nomol.txt` (JSON; Chrome on
@@ -113,7 +103,7 @@ Requirements, as agreed with the owner:
 
 Decided against (don't reintroduce): automatic scoring in the PoC, saving a clip after the fact
 (the pre-roll of the automatic start is the only look-back), a salute as start sign, coach
-comments, a film-strip timeline.
+comments, a film-strip timeline, a skeleton over the replay.
 
 UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
 
@@ -121,7 +111,7 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
 
 - pnpm monorepo: `apps/web` (`@nomol/web`) is the web app; `apps/native` (`@nomol/native`) the
   Android app being ported to React Native; `packages/core` (`@nomol/core`) holds the pure logic
-  (detection, clips, export format, skeleton rotation, zoom, settings parsing) shared by both.
+  (detection, clips, export format, zoom, settings parsing) shared by both.
   Shared pure logic belongs in `packages/core` so web and native stay in sync; it is imported as
   TypeScript source (`@nomol/core/detection/session`, no build step) and must not use browser or
   React Native APIs. Run the scripts from the root: they cover the whole workspace (`pnpm dev`,
@@ -133,7 +123,7 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   start mode, start zone editor, settings (camera/lens, "Weitwinkel" = the camera's `minZoom`
   below 1×, beep, delete all, version), and live detection driving core's session (status,
   boxes, sign, "Aufnahme starten", automatic start, stop, beep); recording, clip strip, replay
-  export, the replay skeleton and the automatic start's pre-roll (see below). Settings are stored synchronously in `expo-sqlite/kv-store` under the web app's keys
+  export and the automatic start's pre-roll (see below). Settings are stored synchronously in `expo-sqlite/kv-store` under the web app's keys
   (`SETTINGS_KEYS` in core). Icons from `lucide-react-native` (as the web app's lucide), drawn
   with `react-native-svg`, which also draws the start sheet's pictures. The live controls are
   laid out with core's `screenLayout` as on the web; without portals, `LiveControls` renders
@@ -169,7 +159,7 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   the sensor), targeting 1280×960. Frame time is the camera timestamp in ms (the sensor's clock:
   BOOTTIME on most phones, else MONOTONIC; see recording). If the GPU delegate fails when a
   landmarker is created or only at its first detection, it is created again on the CPU, once
-  (`Landmarker` in `Landmarkers.kt`, live and replay skeleton). Same heavy
+  (`Landmarker` in `Landmarkers.kt`). Same heavy
   → lite rule as the web (`measureSpeed` in core). The `.task` models are downloaded from
   storage.googleapis.com by the module's Gradle build into `android/models/` (gitignored) and
   bundled as assets, so the app works offline from the first start; nitrogen's generated code
@@ -218,34 +208,9 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   video's keyframe nearest the routine's middle (`saveThumbnail`, upright, long side 640). While
   buffering it keeps the last 3 s of detections; on an automatic start the runner is traced back
   over them (core's `tracePreroll`, as in the web app) and their poses join the clip.
-- Android replay skeleton (`src/lib/skeleton.ts`): on every frame of the clip's video (~28 per
-  second; on stills, 10 per second, a salto moved too far between them), one clip after the
-  other, paused while recording. Core's `createFrameTracker` puts one view per frame on the
-  torso centre of the nearer live pose (`liveAround`; none where the live poses are more than
-  200 ms apart), sized by both, at the last body angle, trying 180° and ±90° when the gymnast
-  isn't upright in it; forwards from the routine's start, then forwards over the wait before it
-  (`framePasses`). Kotlin (`HybridSkeletonLandmarker`) is only a primitive: `openVideo` returns
-  the frame times (`MediaExtractor`, ms from the first frame, the same times as the recording's
-  poses) and upright size, `readFrame(index)` decodes a frame (`MediaMetadataRetriever`, 8 at a
-  time), and `detect(centre, size, angle)` cuts the turned view out of it (the web worker's
-  canvas transform as an Android `Matrix`) and returns landmarks normalized to the view, on Nitro's
-  background threads (`Promise.async`). Since those answer asynchronously, core's tracker takes
-  a detector returning a promise. The JS thread only picks views. Progress is stored every 3 s:
-  the skeleton into the clip's `.nomol.txt` (written beside it and moved over it, so a closed
-  app can't leave a cut-off JSON) and the number of done frames in `skeleton-done.json`. On the
-  next start it continues there; the done frames' stored results are fed back to the tracker
-  instead of being detected again, which restores its state exactly (tested in core). Once
-  complete, `skeleton-done.json` is deleted. Clips recorded before November 28 2026 also have
-  `stills/` and `samples.json` (which marked them as pending), deleted then too. The
-  model is chosen in `skeleton.ts` (`SkeletonModel`): RTMPose-m (`RtmPose.kt`, ONNX Runtime on
-  4 CPU threads, the OpenMMLab ONNX downloaded and bundled like MediaPipe's models, +69 MB APK)
-  on the view's full height and middle three quarters, preprocessed and decoded as rtmlib does;
-  or MediaPipe heavy (IMAGE mode, GPU with CPU fallback) on a 512 px view. RTMPose has no person
-  detector: it draws whoever the view is centred on (see Detection notes).
 - Android clips (`src/lib/clip-store.ts`): one folder per clip in the app's documents
   (`clips/<start ms>/`): `<export name>.mp4`, `<export name>.nomol.txt` (core's `exportData`,
-  read back with `parseExport`), `thumbnail.jpg`, `skeleton-done.json` until the replay skeleton
-  is complete. Kept until
+  read back with `parseExport`), `thumbnail.jpg`. Kept until
   deleted (two taps, or all in the settings: everything under `clips/` except a recording
   running). A folder without a `.nomol.txt`, or one that isn't JSON, more than 10 minutes after
   its start is a recording the app was closed during and is deleted on the next start; one in
@@ -254,10 +219,8 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   `FileShare` (`ACTION_SEND_MULTIPLE` with expo-file-system's content URIs; Expo's and React
   Native's share take one file). Replay (`ClipPlayer.tsx`): expo-video (ExoPlayer, exact seeks,
   `playbackRate`, scrubbing mode while dragging the timeline, a `textureView` so it can sit
-  under the live picture), looping `routineRange` through `timeUpdate` events; the skeleton
-  reads `currentTime` on every animation frame instead (the events reached the busy JS thread
-  a median 83 ms of video late at ½×, and the skeleton trailed visibly); zoom resizes the
-  video view instead of transforming it so the skeleton's lines stay thin. Gestures use React
+  under the live picture), looping `routineRange` through `timeUpdate` events; zoom resizes the
+  video view. Gestures use React
   Native's responder props (the React Compiler lint refuses `PanResponder` built during
   render).
 - React Router 8 (framework mode, SPA: `ssr: false`), React 19, Vite, TypeScript strict. Built
@@ -292,16 +255,6 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   input to a 256 px square, so on a whole 16:9 frame someone at the back of the hall was a few
   pixels tall. The crop is a `visibleRect` view of the `VideoFrame` (no copy; gives the same
   poses as a canvas crop), mapped back to whole-frame coordinates in the worker.
-- Replay skeleton (`apps/web/app/lib/skeleton/`): MediaPipe heavy again, as a second landmarker in IMAGE
-  mode on the already loaded model, in a worker (`skeleton.worker.ts`; on the page it blocked
-  the replay up to ~0.5 s per frame, sometimes 1.4 s, on a Pixel 8). While recording, the
-  frame (long side 640) and the live tracked pose are saved 10× per second as JPEG. Afterwards
-  each frame is cropped around the live torso centre and turned by the previous frame's body
-  angle plus its turning speed, so the gymnast appears upright; if MediaPipe sees no upright
-  gymnast there, the other angles (180°, ±90°) and then the whole frame are tried. Forwards from
-  the routine's start, then backwards over the wait before it. Paused while recording. It
-  replaced YOLOX + RTMPose (onnxruntime-web, 90 MB of models), which took ~1.3 s per frame on a
-  Pixel 8.
 - Recording keyframes every 0.5 s (`videoKeyFrameIntervalDuration`): phones otherwise wrote one
   every ~3 s, and scrubbing the replay looked frozen while each seek decoded seconds of video.
 - Recording: MediaRecorder on the camera stream; clips are kept in IndexedDB
@@ -321,12 +274,9 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   `sign.ts` the start sign, `zone.ts` the start zones, floor line and detection areas,
   `camera-frame.ts` crops of camera buffers (Android), `model-speed.ts` the heavy →
   lite switch.
-- `recording/`: `clip.ts` clips, trimming (`routineRange`) and skeleton interpolation
-  (`poseAt`), `export.ts` the export format (`exportData`, `parseExport`), `preroll.ts` the
+- `recording/`: `clip.ts` clips, trimming (`routineRange`), `export.ts` the export format (`exportData`, `parseExport`), `preroll.ts` the
   automatic start's look-back (`PREROLL_MAX_MS`, `tracePreroll`), `floor-line.ts` the floor
   line learned from landings (`floorHint`, `learnFloor`).
-- `skeleton/rotation.ts`: the turned views, the tracking through a clip and the order of the
-  passes (`skeletonPasses`) for the replay skeleton. `skeleton/lines.ts`: the skeleton's lines and colours, drawn by both apps.
 - `zoom.ts`: replay pinch zoom.
 - `start-figure.ts`: the animated start-sign figure in the start zone, drawn by both apps
   (web canvas, Android `StartSign.tsx` with turned views).
@@ -346,25 +296,22 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   detection → session loop, starting and finishing recordings, live picture or replay with the
   small draggable live picture, person boxes in `PersonBox.tsx`);
   `LiveControls.tsx`, `StartModeSheet.tsx`, `ZoneEditor.tsx`, `Settings.tsx`, `ClipStrip.tsx`,
-  `ClipPlayer.tsx` (with `Timeline.tsx`, `SkeletonOverlay.tsx`) as in the web app;
+  `ClipPlayer.tsx` (with `Timeline.tsx`) as in the web app;
   `theme.ts` shared colours and the floating style.
 - `src/hooks/`: `use-pose-detection.ts` frame output, the frame worklet (detection),
-  model loading and the lite fallback; `use-clips.ts` the clip list and background skeleton;
+  model loading and the lite fallback; `use-clips.ts` the clip list;
   `use-drag-spot.ts` the movable live picture; `use-app-active.ts` whether the app is in front:
   the camera is stopped otherwise (VisionCamera only pauses its lifecycle, Android takes the
   camera away, and after a while CameraX stayed in an error with a red banner) and opened anew
   on return, which also clears a camera error.
 - `src/lib/`: `settings.ts` settings storage, `recording.ts` starting and finishing clips and
   the pre-roll's poses,
-  `clip-store.ts` clip folders, stored skeleton progress and export, `skeleton.ts` the replay
-  skeleton's job queue, `app-version.ts` the build's commit.
+  `clip-store.ts` clip folders and export, `app-version.ts` the build's commit.
 
 `packages/native-modules/` (Android only): Nitro specs in `src/specs/`, Kotlin in
 `android/src/main/java/com/margelo/nitro/nomol/` (`HybridPoseLandmarker.kt`,
-`HybridSkeletonLandmarker.kt` the replay skeleton's views, `RtmPose.kt` RTMPose-m on one,
-`VideoFrame.kt` decoded clip frames turned upright (also for the thumbnail),
-`Landmarkers.kt` model loading
-shared by both, `HybridClipRecorder.kt`, `SampleBuffer.kt` and `CameraClock.kt` the recording,
+`Landmarkers.kt` its model loading, `VideoFrame.kt` the thumbnail's frame turned upright,
+`HybridClipRecorder.kt`, `SampleBuffer.kt` and `CameraClock.kt` the recording,
 `HybridStartSound.kt` (its `ToneGenerator` created on the first beep; a failure only costs the beep),
 `HybridFileShare.kt`), JVM unit tests in `android/src/test/`, model download in
 `android/build.gradle`.
@@ -388,13 +335,11 @@ export.
   the loading/error screen.
 - `components/ClipPlayer.tsx`, `ClipStrip.tsx`, `ZoneEditor.tsx`: replay, clip list, coach
   zone drawing.
-- `hooks/`: `use-clips` (clip list, storage, background skeleton), `use-pose-detector`
+- `hooks/`: `use-clips` (clip list, storage), `use-pose-detector`
   (MediaPipe loading), `use-tap-effects` (fullscreen and sound need a tap), camera hooks,
   `use-element-size` for the docked layout.
-- `lib/recording/`: recorder, pre-roll, storage, export. `capture.client.ts` gathers poses,
-  skeleton frames and stills while recording and turns them into a clip.
-- `lib/skeleton/`: replay skeleton. `skeleton.worker.ts` MediaPipe on the turned views,
-  `refiner.client.ts` frame capture and the job queue.
+- `lib/recording/`: recorder, pre-roll, storage, export. `capture.client.ts` gathers poses
+  and stills while recording and turns them into a clip.
 
 ## Detection notes (learned from real footage)
 
@@ -419,22 +364,8 @@ The thresholds were tuned on a single demo video. Real gym data will likely need
   hips (standing measured ≥ 0.13, a raised leg ≤ 0). Ankles alone fail close to a low phone
   camera: a raised foot still looks near the floor line, and feet are often out of the picture
   (MediaPipe then guesses them below it).
-- RTMPose (the earlier replay skeleton; same handstand recording, 47 handstand frames): YOLOX-s +
-  RTMPose-m got 44 the right way up, MediaPipe heavy ~33. RTMO-s/m were poor (8/15).
-- Replay skeleton, MediaPipe on turned frames (compared frame by frame on the saved 640 px
-  frames, 10 per second): on two dim handstand recordings with the legs often out of the picture
-  (63 handstand frames, judged by eye) tracking the angle got 53 right way up, live 35, whole
-  frames 49, upright + 180° picking the more visible 51; also running backwards and merging 55,
-  at twice the cost. On five Reck/Sprung recordings in a busy hall (617 frames, RTMPose as
-  reference) on the right person and the right way up: tracking 595, live 591, whole frames 482
-  (the gymnast is small at 640 px and often missed; the crop enlarges them); upside down 34 of
-  40, live 30. Taking the nearest skeleton without a distance limit followed a spectator for a
-  whole recording; hence views centred on the live torso centre and a 0.2 image-height limit.
-  On a Sprung clip the blurred gymnast running past two girls squatting by the springboard was
-  missed and one of them drawn instead (0.13 image heights away); with a live pose the limit is
-  now 0.15 of the gymnast's size. On that clip and two hall recordings (411 frames) this moved
-  7 frames, 5 of them from someone else or a partial skeleton onto the gymnast, and dropped 3.
-  ~1.5 MediaPipe runs per frame, ~30 ms each on a laptop GPU.
+- RTMPose (same handstand recording, 47 handstand frames): YOLOX-s + RTMPose-m got 44 the right
+  way up, MediaPipe heavy ~33. RTMO-s/m were poor (8/15).
 - Automatic start, from three Sprung slow-motion videos (Pixel 8, 240 fps, played back at real
   speed): gymnasts crossed the picture at 2–9 torso lengths per second and were recognised
   0.1–0.4 s after appearing (also at 15 and 10 detections per second). Browsers can't record
@@ -529,17 +460,12 @@ The thresholds were tuned on a single demo video. Real gym data will likely need
   at Sprung, 12 neutral, 1 worse (a girl sliding down a mat, stretched out, looked longer).
   Still open: a gymnast standing half outside the picture is often not found, and tracking
   hops between girls of the same size waiting side by side.
-- Skeleton coverage, Android, November 14–19 2026 (292 exports, 49 minutes): the replay
-  skeleton had a usable pose (8 of nose, arms and legs visible) in 37 % of each recording's
-  0.1 s steps (median clip 36 %, 187 clips under half), the live poses in 53 %; part of that is
-  time nobody is in the picture. Where it is drawn the owner finds it decent: the skeleton is
-  mostly missing rather than wrong, i.e. the gymnast isn't found (MediaPipe's detector wants an
-  upright, face-like view; the replay works on 640 px stills). A separate person detector
-  (YOLOX finds upside-down gymnasts) and full-resolution frames are the levers to measure first.
+- Coverage, Android, November 14–19 2026 (292 exports, 49 minutes): the live poses were usable
+  (8 of nose, arms and legs visible) in 53 % of each recording's 0.1 s steps; part of the rest is
+  time nobody is in the picture.
 - Measured against 332 hand-labelled test frames (25 clips, November 21 2026, `measure.py`;
-  nose and 12 body points within 10 % of the person's size): the app's replay skeleton was there
-  in 24 % of the frames and hit 19 % of the points (where it was there 60 %), the live poses
-  66 % / 43 %. On the person found by YOLOX-m in the full-resolution frame, RTMPose-x upright
+  nose and 12 body points within 10 % of the person's size): the live poses were there in 66 %
+  of the frames and hit 43 % of the points. On the person found by YOLOX-m in the full-resolution frame, RTMPose-x upright
   hit 96 % (found 99 %), MediaPipe heavy's most confident turned view 67 % (82 %). The labels
   started from these candidates, so they are favoured; on the 47 frames where the label differs
   from every candidate RTMPose-x still hit 81 %, MediaPipe 46 %. Only frames where YOLOX found
@@ -550,37 +476,10 @@ The thresholds were tuned on a single demo video. Real gym data will likely need
   (15 ms), -s 88 % (7 ms), -t 85 % (6 ms); upside down (30 frames) -m 87 %. RTMPose-m on the
   640 px still did as well as on the full frame, so the stills aren't what loses the gymnast.
   The detector is: with RTMPose-m behind it, YOLOX-m missed the labelled person in 19 frames
-  (350 ms), -s in 50 (161 ms), -tiny in 105 (51 ms), -nano in 175 (18 ms). The replay skeleton
-  already knows where the gymnast is from the live tracking, so a detector is needed only where
-  that is lost.
-- RTMPose-m in the Android replay skeleton, Pixel 8, November 21 2026 (the test clips' stills
-  pushed to the phone and run through the app's pipeline): one run 60–99 ms on 4 CPU threads
-  (XNNPACK 56–83, NNAPI 72–139, 1 thread 92–98), ~120 ms per still with 1.6 views on a cool
-  phone. After ~50 minutes of it with the camera on the phone was at thermal status critical
-  (73 °C) and runs took 0.5–1 s. On 437 labelled frames of 28 clips it hit 62 % of the points
-  (skeleton found 77 %; with a live pose at that still 70 % / 87 %, without 39 % / 51 %), the
-  recorded MediaPipe replay skeleton 22 % / 28 %. On the laptop the same model hit 92 % on the
-  detector's box: the tracker's views lose the rest. Its poses were reproduced on the laptop
-  (median 0.0008 image heights apart), so view choices can be tried there. On all 818 labelled
-  test frames of 53 clips it hit 55 % / 74 %; both ways round at the predicted angle taking the
-  more confident, and YOLOX-s to re-find the gymnast without a live pose, changed nothing. On
-  the labelled person (68 % of frames) it hit 77 % at the app's 0.5 visibility; 18 % were on
-  someone else, nearly always where the live tracking was (the labelled person is the largest
-  or the one near the app's last sighting, not always the gymnast the app recorded); 11 % had
-  no pose, mostly without a live pose to centre on. So the views follow the live tracking well;
-  its own mistakes and RTMPose's scores below 0.5 are what remain.
-- Replay skeleton on video frames, November 26 2026 (24 Sprung clips with saltos, 113 labelled
-  frames where the labelled person is the gymnast, 95 of them with live poses around; the rest
-  have no view to look at). Most misses on stills came from timing: the skeleton drawn between
-  two stills (`poseAt`) was a salto's step behind. RTMPose-m on every video frame at the nearer
-  live pose's centre hit 70 % of the points at score 0.5 (upside down 75 %), the stills-based
-  skeleton as drawn 60 %. Tried and worse or no better: views led by the replay skeleton's own
-  last pose, a smoothed live centre, a view over both neighbouring stills' boxes (+4 points on
-  stills only), sliding windows between the stills (+1 point at 2.5–4× the cost). Threshold for
-  drawing (points hit / drawn points right / wrong points per frame): 0.5 70 % / 82 % / 2.0,
-  0.4 76 % / 80 % / 2.4, 0.3 79 % / 79 % / 2.7; the app draws from 0.4 (`MIN_SCORE` in
-  `SkeletonOverlay.tsx`). On the Pixel 8 two of these clips gave the laptop's frame times
-  exactly and poses a median 0.0011 image heights apart (p99 0.003).
+  (350 ms), -s in 50 (161 ms), -tiny in 105 (51 ms), -nano in 175 (18 ms).
+- RTMPose-m on the Pixel 8 (November 21 2026): one run 60–99 ms on 4 CPU threads (XNNPACK 56–83,
+  NNAPI 72–139, 1 thread 92–98). After ~50 minutes of it with the camera on the phone was at
+  thermal status critical (73 °C) and runs took 0.5–1 s.
 - Floor and Sprung, Android, November 20 2026 (122 clips on the phone, 64 at Sprung, ~30 on the
   floor track with a zone at each end; failed signs and missed triggers leave no clip, so they
   were found through button starts and long clips). Floor: in button-started clips a girl was
@@ -596,29 +495,26 @@ The thresholds were tuned on a single demo video. Real gym data will likely need
   them, without a clip of their own. The zone was redrawn several times, which forgets the
   floor hints, and they rarely formed (feet right at the threshold). Upright counting as
   standing (see Stopping) stopped those 26 after 4–12.5 s, 510 s less in all.
-- Skeleton timing: frames are stamped with the camera capture time; the recording's time 0
-  accounts for delivery and detection latency, and poses are interpolated. Verified to line up
-  within about a frame by re-detecting on the replay.
+- Pose timing: frames are stamped with the camera capture time; the recording's time 0 accounts
+  for delivery and detection latency. Verified to line up within about a frame by re-detecting
+  on the replay.
 
-## Export format (`.nomol.txt`, JSON, version 3)
+## Export format (`.nomol.txt`, JSON, version 4)
 
 `{ version, appVersion, startedAt, durationMs, aspectRatio, zone, startReason, runUp, userAgent,
-frames, skeleton }`. `appVersion` is the commit that recorded the clip, `startReason` `sign`,
+frames }`. `appVersion` is the commit that recorded the clip, `startReason` `sign`,
 `button` or `runUp`, `runUp` the automatic start setting (`left`, `right`, `any` or null); all three are
 null for clips recorded before version 3. `frames`
 are the tracked person's 33 MediaPipe landmarks (`x`, `y` normalized to the image, `visibility`)
 with `time` in ms relative to the video's start; times can be slightly negative. Only frames
 while recording are included, so start detection can't be replayed from an export, but stop
-timing, tracking and skeleton quality can be analyzed alongside the video. `skeleton` is the
-replay skeleton (~10 per second) in the same 33-point layout, with MediaPipe's visibility. Clips
-recorded before November 2026 (see `appVersion`) have RTMPose's instead, where landmarks it
-doesn't have (hands, feet details) and unsure keypoints have visibility 0. It may be partial if
-exported before it finished. Version 1 had no `skeleton`, version 2 no `appVersion`, `startReason`, `runUp`.
+timing and tracking can be analyzed alongside the video. Versions 2 and 3 also had `skeleton`, more
+body points in the same layout (ignored when read); versions 1 and 2 had no `appVersion`,
+`startReason`, `runUp`. The apps read versions 3 and 4.
 
 ## Labelling training data
 
-The replay skeleton is barely usable yet. To measure it and to fine-tune a pose model (e.g.
-RTMPose) on gymnastics, frames are labelled by hand with `apps/annotate` (COCO's 17 keypoints, of
+To measure and fine-tune a pose model (e.g. RTMPose) on gymnastics, frames are labelled by hand with `apps/annotate` (COCO's 17 keypoints, of
 which the nose stands for the head; eyes and ears aren't labelled and are exported as such, so
 training keeps the model's own idea of faces).
 It only runs locally and is never deployed: the frames show people, so the work folder

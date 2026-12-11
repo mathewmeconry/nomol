@@ -7,7 +7,6 @@ import androidx.annotation.Keep
 import com.facebook.proguard.annotations.DoNotStrip
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
-import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.margelo.nitro.camera.HybridFrameSpec
 import com.margelo.nitro.camera.public.NativeFrame
 import com.margelo.nitro.core.Promise
@@ -40,7 +39,7 @@ class HybridPoseLandmarker : HybridPoseLandmarkerSpec() {
   override fun load(model: Model): Promise<Unit> =
     Promise.async {
       val name = if (model == Model.HEAVY) "heavy" else "lite"
-      val created = Landmarker(name, RunningMode.VIDEO)
+      val created = Landmarker(name)
       synchronized(lock) {
         landmarkers.forEach { it.close() }
         landmarkers.clear()
@@ -104,7 +103,7 @@ class HybridPoseLandmarker : HybridPoseLandmarkerSpec() {
         // Created on the camera thread the first time a second start zone is looked at: that
         // frame is late, but nobody pays for a landmarker never used.
         while (landmarkers.size <= index) {
-          landmarkers.add(Landmarker(name, RunningMode.VIDEO))
+          landmarkers.add(Landmarker(name))
           lastTimesMs.add(Long.MIN_VALUE)
         }
         // MediaPipe refuses timestamps that don't grow.

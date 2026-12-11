@@ -1,4 +1,4 @@
-import type { Clip, ClipFrame } from '@nomol/core/recording/clip';
+import type { Clip } from '@nomol/core/recording/clip';
 
 /**
  * Keeps recent clips in the browser's IndexedDB, so a reload or a killed app doesn't lose them.
@@ -8,11 +8,7 @@ import type { Clip, ClipFrame } from '@nomol/core/recording/clip';
 const DB_NAME = 'nomol';
 const STORE = 'clips';
 
-type StoredClip = Omit<Clip, 'url' | 'skeleton'> & {
-  video: Blob;
-  /** Missing in clips stored before the replay skeleton existed. */
-  skeleton?: ClipFrame[];
-};
+type StoredClip = Omit<Clip, 'url'> & { video: Blob };
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -41,12 +37,6 @@ export async function saveClip(clip: Clip, video: Blob) {
   await run('readwrite', (store) => store.put({ ...data, video } satisfies StoredClip));
 }
 
-/** Stores the skeleton once it's computed (the clip itself is saved right after recording). */
-export async function saveSkeleton(id: string, skeleton: ClipFrame[]) {
-  const stored = await run<StoredClip | undefined>('readonly', (store) => store.get(id));
-  if (stored) await run('readwrite', (store) => store.put({ ...stored, skeleton }));
-}
-
 export async function deleteClip(id: string) {
   await run('readwrite', (store) => store.delete(id));
 }
@@ -55,9 +45,8 @@ export async function deleteClip(id: string) {
 export async function loadClips(): Promise<Clip[]> {
   const stored = await run<StoredClip[]>('readonly', (store) => store.getAll());
   return stored
-    .map(({ video, skeleton, ...clip }) => ({
+    .map(({ video, ...clip }) => ({
       ...clip,
-      skeleton: skeleton ?? [],
       url: URL.createObjectURL(video),
     }))
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());

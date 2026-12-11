@@ -1,5 +1,16 @@
-import { LIMB_COLORS } from '@nomol/core/skeleton/lines';
 import type { Keypoint } from './tasks';
+
+/**
+ * Left is warm, right is cool, so sides stay apparent when the gymnast turns or flips; arms are
+ * the lighter shade of their side, legs the stronger one. Left/right is the gymnast's own side.
+ */
+export const LIMB_COLORS = {
+  leftArm: '#ffc145',
+  leftLeg: '#ff6b35',
+  rightArm: '#5ee6ff',
+  rightLeg: '#4d7cff',
+  body: '#ffffff',
+} as const;
 
 /** COCO's 17 keypoints, in its order. */
 export const KEYPOINTS = [
@@ -50,7 +61,7 @@ export function swapSides(keypoints: Keypoint[]) {
   return OTHER_SIDE.map((i) => keypoints[i]);
 }
 
-/** Bones as keypoint indices with their colour: Nomol's replay skeleton, left warm, right cool. */
+/** Bones as keypoint indices with their colour (`LIMB_COLORS`). */
 export const BONES: [number, number, string][] = [
   [5, 6, LIMB_COLORS.body],
   [5, 11, LIMB_COLORS.body],

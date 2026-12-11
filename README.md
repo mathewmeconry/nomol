@@ -25,9 +25,7 @@ Pose detection loads its WASM and model from the internet. After one visit with 
 service worker (`apps/web/public/sw.js`, production builds only) keeps the app and the model available
 offline.
 
-Live detection (start sign, following, stopping) uses MediaPipe Pose. The replay skeleton is
-computed after each recording with the same model, each frame turned so the gymnast appears
-upright, which handles handstands far better.
+Detection (start sign, following, stopping) uses MediaPipe Pose.
 
 Clips are kept in the browser (IndexedDB) until deleted, so they survive reloads. Nothing is
 uploaded; **Export** in the player shares or downloads a clip as video plus `.nomol.txt` (JSON body
@@ -56,14 +54,12 @@ A pnpm workspace:
 - `apps/web`: the web app (`@nomol/web`)
 - `apps/native`: the Android app (`@nomol/native`, Expo / React Native), being ported from the
   web app. It detects the start and end of a routine, records it (an automatic start including
-  the seconds before it), keeps the clips on the phone, computes the replay skeleton and
-  replays and exports them.
+  the seconds before it), keeps the clips on the phone, replays and exports them.
 - `packages/core`: pure logic shared by both apps (`@nomol/core`): start and stop detection,
-  start zone, clips, export format, pre-roll, replay skeleton rotation, settings
+  start zone, clips, export format, pre-roll, settings
 - `packages/native-modules`: the Android app's native code (`@nomol/native-modules`, Kotlin
-  Nitro modules): MediaPipe pose detection on camera frames and on the replay skeleton's
-  stills, the video recorder with its look-back buffer, the start beep and sharing several
-  files at once
+  Nitro modules): MediaPipe pose detection on camera frames, the video recorder with its
+  look-back buffer, the start beep and sharing several files at once
 
 ## Android app
 

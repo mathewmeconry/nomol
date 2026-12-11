@@ -1,9 +1,8 @@
-import type { Clip, ClipFrame } from '@nomol/core/recording/clip';
+import type { Clip } from '@nomol/core/recording/clip';
 import { exportBaseName, exportData, parseExport } from '@nomol/core/recording/export';
 import { createFileShare } from '@nomol/native-modules';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
-import z from 'zod';
 import { APP_VERSION } from './app-version';
 
 /**
@@ -13,8 +12,6 @@ import { APP_VERSION } from './app-version';
  * - `<name>.mp4`: the video, written there by the recorder
  * - `<name>.nomol.txt`: the export JSON (`exportData`), also what the app reads back
  * - `thumbnail.jpg`: a frame from the middle of the routine
- * - `skeleton-done.json`: how many video frames of the replay skeleton are computed; it marks a
- *   clip whose skeleton is still to compute and is deleted once it is complete
  *
  * The video and JSON carry the export's file names, so exporting shares them as they are.
  */
@@ -47,7 +44,6 @@ function userAgent() {
 
 export async function saveClip(folder: ClipFolder, clip: Clip) {
   await folder.data.write(JSON.stringify(exportData(clip, userAgent())));
-  await skeletonFiles(folder.id).done.write(JSON.stringify({ done: 0 }));
 }
 
 /**
@@ -113,78 +109,6 @@ export async function loadClips(): Promise<Clip[]> {
   return clips
     .filter((clip) => clip !== null)
     .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
-}
-
-const doneSchema = z.object({ done: z.number().int().nonnegative() });
-
-/** A clip's replay skeleton still to compute: its video and how many frames are done. */
-export type PendingSkeleton = {
-  /** Path of the clip's video. */
-  video: string;
-  /** Video frames already computed, in the order they are computed (`framePasses`). */
-  done: number;
-};
-
-function skeletonFiles(id: string) {
-  const dir = new Directory(CLIPS, id);
-  return {
-    dir,
-    done: new File(dir, 'skeleton-done.json'),
-    // Clips recorded before November 28 2026 saved stills, and `samples.json` marked them.
-    stills: new Directory(dir, 'stills'),
-    samples: new File(dir, 'samples.json'),
-  };
-}
-
-/** Null when the skeleton is complete (`skeleton-done.json` is deleted then) or unreadable. */
-export async function loadPendingSkeleton(id: string): Promise<PendingSkeleton | null> {
-  const files = skeletonFiles(id);
-  if (!files.done.exists && !files.samples.exists) return null;
-  try {
-    const video = files.dir
-      .list()
-      .find((entry) => entry instanceof File && entry.name.endsWith('.mp4'));
-    if (!(video instanceof File)) return null;
-    const done = files.done.exists
-      ? doneSchema.safeParse(JSON.parse(await files.done.text()))
-      : null;
-    return { video: filePath(video), done: done?.success ? done.data.done : 0 };
-  } catch (_error) {
-    return null;
-  }
-}
-
-/** Replaces the skeleton in the clip's JSON; everything else in it stays as recorded. */
-async function writeSkeleton(id: string, skeleton: ClipFrame[]) {
-  const dir = new Directory(CLIPS, id);
-  const data = dir
-    .list()
-    .find((entry) => entry instanceof File && entry.name.endsWith('.nomol.txt'));
-  if (!(data instanceof File)) return;
-  const stored = JSON.parse(await data.text()) as Record<string, unknown>;
-  // Written beside it and moved over it: the app may be closed mid-write, and a cut-off JSON
-  // would lose the whole clip.
-  const temporary = new File(dir, 'skeleton.tmp');
-  await temporary.write(JSON.stringify({ ...stored, skeleton }));
-  await temporary.move(data, { overwrite: true });
-}
-
-/**
- * Stores the skeleton computed so far, so it shows after a restart and the computation
- * continues from `done` there.
- */
-export async function saveSkeleton(id: string, skeleton: ClipFrame[], done: number) {
-  await writeSkeleton(id, skeleton);
-  await skeletonFiles(id).done.write(JSON.stringify({ done }));
-}
-
-/** Stores the complete skeleton and deletes what marked it as still to compute. */
-export async function finishSkeleton(id: string, skeleton: ClipFrame[]) {
-  await writeSkeleton(id, skeleton);
-  const files = skeletonFiles(id);
-  for (const entry of [files.samples, files.done, files.stills]) {
-    if (entry.exists) entry.delete();
-  }
 }
 
 export function deleteClip(id: string) {

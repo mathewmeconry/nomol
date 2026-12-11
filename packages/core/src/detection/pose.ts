@@ -27,14 +27,10 @@ export const LM = {
   rightAnkle: 28,
 } as const;
 
-export const MIN_VISIBILITY = 0.5;
+const MIN_VISIBILITY = 0.5;
 
 export function isVisible(pose: Pose, ...indices: number[]): boolean {
-  return isVisibleAt(MIN_VISIBILITY, pose, ...indices);
-}
-
-export function isVisibleAt(minVisibility: number, pose: Pose, ...indices: number[]): boolean {
-  return indices.every((i) => (pose[i]?.visibility ?? 1) >= minVisibility);
+  return indices.every((i) => (pose[i]?.visibility ?? 1) >= MIN_VISIBILITY);
 }
 
 function midpoint(a: Point, b: Point): Point {

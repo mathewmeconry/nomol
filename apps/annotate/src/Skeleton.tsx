@@ -1,6 +1,5 @@
 import type { PointerEvent } from 'react';
-import { LIMB_COLORS } from '@nomol/core/skeleton/lines';
-import { BONES, KEYPOINT_NAMES, LABELLED, keypointColor } from './lib/keypoints';
+import { BONES, KEYPOINT_NAMES, LABELLED, LIMB_COLORS, keypointColor } from './lib/keypoints';
 import type { Keypoint } from './lib/tasks';
 
 /** Tailwind's red-500, apart from every limb colour. */

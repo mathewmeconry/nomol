@@ -18,9 +18,6 @@ import { filePath, newClipFolder, saveClip, type ClipFolder } from './clip-store
  */
 const PREROLL_MS = 1500;
 
-/** A detection while waiting for an automatic start; nothing of the frame is kept. */
-export type SeenFrame = Seen<null>;
-
 /**
  * Everything gathered while recording. Times are camera times until the clip is made. Poses and
  * the zone are as in the video, which is never mirrored, while the live picture of a front
@@ -77,11 +74,8 @@ function asRecorded(active: ActiveRecording, pose: Pose): Pose {
 }
 
 /** Keeps the detections of the last `PREROLL_MAX_MS`. */
-export function rememberFrame(seen: SeenFrame[], time: number, poses: Pose[]): SeenFrame[] {
-  return [
-    ...seen.filter((frame) => time - frame.time <= PREROLL_MAX_MS),
-    { time, poses, kept: null },
-  ];
+export function rememberFrame(seen: Seen[], time: number, poses: Pose[]): Seen[] {
+  return [...seen.filter((frame) => time - frame.time <= PREROLL_MAX_MS), { time, poses }];
 }
 
 /**
@@ -90,7 +84,7 @@ export function rememberFrame(seen: SeenFrame[], time: number, poses: Pose[]): S
  */
 export function addPreroll(
   active: ActiveRecording,
-  seen: SeenFrame[],
+  seen: Seen[],
   pose: Pose,
   poses: Pose[],
   time: number,
@@ -153,7 +147,6 @@ export async function finishRecording(active: ActiveRecording): Promise<Clip> {
       startedAt: active.startedDate,
       durationMs,
       frames,
-      skeleton: [],
       thumbnail,
       zone: active.zone,
       aspectRatio: active.aspectRatio,

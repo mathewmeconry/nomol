@@ -34,8 +34,8 @@ import {
   rememberFrame,
   toClip,
   type ActiveRecording,
-  type Seen,
 } from '~/lib/recording/capture.client';
+import type { Seen } from '@nomol/core/recording/preroll';
 import { startPreroll, type Preroll } from '~/lib/recording/preroll.client';
 import { startRecording } from '~/lib/recording/recorder.client';
 import { loadSoundOn, playStartSound, saveSoundOn } from '~/lib/sound.client';
@@ -66,14 +66,7 @@ export default function Tablet() {
   const wideAngle = useWideAngle(camera.status === 'ready' ? camera.stream : null);
   const poseDetector = usePoseDetector();
   const { detector } = poseDetector;
-  const {
-    clips,
-    skeletonProgress,
-    add: addClip,
-    remove: removeClip,
-    removeAll: removeAllClips,
-    pauseSkeleton,
-  } = useClips(detector);
+  const { clips, add: addClip, remove: removeClip, removeAll: removeAllClips } = useClips();
   useTapEffects();
   useWakeLock();
 
@@ -143,9 +136,6 @@ export default function Tablet() {
     return () => clearTimeout(timer);
   }, [armedAt]);
 
-  const onRecording = useEffectEvent(pauseSkeleton);
-  useEffect(() => onRecording(recording), [recording]);
-
   // Automatic starts come late (see `startPreroll`), so recorders run ahead while waiting.
   useEffect(() => {
     if (!runUp || camera.status !== 'ready' || !detector || editingZone || recording) return;
@@ -167,9 +157,9 @@ export default function Tablet() {
     if (!active) return;
     activeRef.current = null;
     const blob = await active.recording.stop();
-    const { clip, routine } = toClip(active, blob, time);
+    const clip = toClip(active, blob, time);
     adjustFloor(clip);
-    addClip(clip, blob, active.samples, routine);
+    addClip(clip, blob);
     setCurrentId(clip.id);
     setView('replay');
   }
@@ -225,11 +215,11 @@ export default function Tablet() {
         blinkTorch(camera.stream);
         setArmedAt(null);
       } else if (prerollRef.current) {
-        seenRef.current = rememberFrame(seenRef.current, frame, time, poses);
+        seenRef.current = rememberFrame(seenRef.current, time, poses);
       }
       const active = activeRef.current;
       if (active) {
-        if (result.target) recordPose(active, frame, time, result.target);
+        if (result.target) recordPose(active, time, result.target);
         recordStill(active, frame, time);
       }
       if (result.event?.type === 'stop') void finishRecording(time);
@@ -313,7 +303,7 @@ export default function Tablet() {
     }
 
     // Runs once per new camera frame. Frames are timed by when the camera captured them, not
-    // when detection gets to them, so the replay skeleton lines up with the recorded video.
+    // when detection gets to them, so the poses line up with the recorded video.
     function onVideoFrame(deliveredAt: number, metadata: VideoFrameCallbackMetadata) {
       handle = video!.requestVideoFrameCallback(onVideoFrame);
       const time = metadata.captureTime ?? metadata.presentationTime;
@@ -425,7 +415,6 @@ export default function Tablet() {
           key={current.id}
           clip={current}
           clipStrip={clipStrip}
-          skeletonProgress={skeletonProgress[current.id] ?? null}
           onLive={() => setView('live')}
           onDelete={() => {
             const remaining = removeClip(current);

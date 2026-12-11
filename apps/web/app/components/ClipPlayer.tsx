@@ -10,15 +10,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { Button } from '~/components/ui/button';
-import { Progress } from '~/components/ui/progress';
 import { Slider } from '~/components/ui/slider';
-import { Toggle } from '~/components/ui/toggle';
-import { drawSkeleton, prepareCanvas } from '~/lib/draw';
-import { LIMB_COLORS } from '@nomol/core/skeleton/lines';
-import { frameDuration, poseAt, routineRange, type Clip } from '@nomol/core/recording/clip';
+import { frameDuration, routineRange, type Clip } from '@nomol/core/recording/clip';
 import type { Point } from '@nomol/core/detection/pose';
 import { exportClip } from '~/lib/recording/export.client';
-import type { SkeletonProgress } from '~/lib/skeleton/refiner.client';
 import { cn } from 'cn';
 import { FULL_VIEW, zoomView, type View } from '@nomol/core/zoom';
 
@@ -37,11 +32,6 @@ const STEPS = [
 ];
 
 const CONTROLS_HIDE_MS = 3000;
-
-const SKELETON_TEXT: Record<SkeletonProgress['stage'], string> = {
-  compute: 'Skelett wird berechnet …',
-  failed: 'Skelett konnte nicht berechnet werden.',
-};
 
 function formatTime(ms: number) {
   const seconds = Math.max(0, ms) / 1000;
@@ -62,25 +52,20 @@ type Props = {
   clip: Clip;
   /** The list of recent clips, shown above the controls. */
   clipStrip: ReactNode;
-  /** While the skeleton is being computed; frames without one show no skeleton yet. */
-  skeletonProgress: SkeletonProgress | null;
   onLive: () => void;
   onDelete: () => void;
 };
 
 /**
- * Plays a clip in a loop, with slow motion, frame stepping and the recorded skeleton on top.
+ * Plays a clip in a loop, with slow motion and frame stepping.
  * Render it with `key={clip.id}` so switching clips starts fresh.
  */
-export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, onDelete }: Props) {
+export default function ClipPlayer({ clip, clipStrip, onLive, onDelete }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   // Follows the video's own play/pause events, so the button never disagrees with it.
   const [playing, setPlaying] = useState(false);
   // Half speed by default: elements are fast, and at 60 fps recording it still plays smoothly.
   const [speed, setSpeed] = useState(0.5);
-  // Off until switched on: the replay skeleton isn't reliable enough yet to show by default.
-  const [skeleton, setSkeleton] = useState(false);
   const [timeMs, setTimeMs] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
@@ -89,7 +74,7 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
   const [lastTouch, setLastTouch] = useState(0);
   /** Where to seek once the running seek is done (see `seek`). */
   const pendingSeekRef = useRef<number | null>(null);
-  /** Applied in the render loop, so the video and its skeleton move in the same frame. */
+  /** Applied in the render loop. */
   const viewRef = useRef<View>(FULL_VIEW);
   /** Fingers on the picture, in CSS pixels of the frame. */
   const pointersRef = useRef(new Map<number, Point>());
@@ -111,8 +96,7 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
     let previousMs = 0;
     function render() {
       const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (video && canvas) {
+      if (video) {
         // Loops the routine only. Seeking outside it stays possible, e.g. if the trim was wrong.
         if (!video.paused && previousMs < endMs && video.currentTime * 1000 >= endMs) {
           video.currentTime = startMs / 1000;
@@ -122,27 +106,12 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
         setTimeMs(pendingSeekRef.current ?? time);
         const view = viewRef.current;
         video.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-        // While a seek decodes, the old frame is still on screen: keep its skeleton.
-        if (!video.seeking) {
-          const surface = prepareCanvas(canvas);
-          const pose = skeleton ? poseAt(clip.skeleton, time) : null;
-          if (surface && pose) {
-            // Zoomed in the drawing rather than by CSS, so the lines stay thin and sharp.
-            surface.ctx.translate(view.x, view.y);
-            drawSkeleton(
-              surface.ctx,
-              pose,
-              surface.width * view.scale,
-              surface.height * view.scale,
-            );
-          }
-        }
       }
       frame = requestAnimationFrame(render);
     }
     frame = requestAnimationFrame(render);
     return () => cancelAnimationFrame(frame);
-  }, [clip, skeleton]);
+  }, [clip]);
 
   function togglePlay() {
     const video = videoRef.current;
@@ -206,40 +175,25 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
 
   const routine = routineRange(clip);
   const timeline = (
-    <div className="w-full space-y-1">
-      {skeletonProgress && (
-        <div className="flex items-center gap-3 text-xs text-slate-300" role="status">
-          <span className="shrink-0">{SKELETON_TEXT[skeletonProgress.stage]}</span>
-          {skeletonProgress.stage !== 'failed' && (
-            <>
-              <Progress value={skeletonProgress.percent} className="h-1.5" />
-              <span className="w-10 shrink-0 text-right font-mono tabular-nums">
-                {skeletonProgress.percent}&nbsp;%
-              </span>
-            </>
-          )}
-        </div>
-      )}
-      <div className="relative">
-        {/* The looped routine, so the coach sees what the trim kept. */}
-        <span
-          aria-hidden
-          className="absolute bottom-0 h-0.5 rounded-full bg-sky-400/70"
-          style={{
-            left: `${(routine.startMs / clip.durationMs) * 100}%`,
-            width: `${((routine.endMs - routine.startMs) / clip.durationMs) * 100}%`,
-          }}
-        />
-        <Slider
-          aria-label="Zeitleiste"
-          min={0}
-          max={clip.durationMs}
-          step={1}
-          value={[Math.min(timeMs, clip.durationMs)]}
-          onValueChange={([ms]) => seek(ms)}
-          className="h-6 cursor-pointer"
-        />
-      </div>
+    <div className="relative w-full">
+      {/* The looped routine, so the coach sees what the trim kept. */}
+      <span
+        aria-hidden
+        className="absolute bottom-0 h-0.5 rounded-full bg-sky-400/70"
+        style={{
+          left: `${(routine.startMs / clip.durationMs) * 100}%`,
+          width: `${((routine.endMs - routine.startMs) / clip.durationMs) * 100}%`,
+        }}
+      />
+      <Slider
+        aria-label="Zeitleiste"
+        min={0}
+        max={clip.durationMs}
+        step={1}
+        value={[Math.min(timeMs, clip.durationMs)]}
+        onValueChange={([ms]) => seek(ms)}
+        className="h-6 cursor-pointer"
+      />
     </div>
   );
   const overlay = (
@@ -284,34 +238,6 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
         >
           {SPEEDS.find((s) => s.value === speed)?.label}
         </Button>
-        {clip.skeleton.length > 0 && (
-          <Toggle
-            variant="outline"
-            pressed={skeleton}
-            onPressedChange={setSkeleton}
-            className="data-[state=on]:text-sky-300"
-          >
-            Skelett
-          </Toggle>
-        )}
-        {skeleton && clip.skeleton.length > 0 && (
-          <span className="hidden gap-3 text-xs text-slate-300 lg:flex">
-            {(
-              [
-                ['Links', LIMB_COLORS.leftArm, LIMB_COLORS.leftLeg],
-                ['Rechts', LIMB_COLORS.rightArm, LIMB_COLORS.rightLeg],
-              ] as const
-            ).map(([side, arm, leg]) => (
-              <span key={side} className="flex items-center gap-1">
-                {side}
-                <span className="ml-1 h-1 w-3 rounded" style={{ background: arm }} />
-                Arm
-                <span className="ml-1 h-1 w-3 rounded" style={{ background: leg }} />
-                Bein
-              </span>
-            ))}
-          </span>
-        )}
         <span className="font-mono text-xs text-slate-300 tabular-nums">
           {formatTime(timeMs)} / {formatTime(clip.durationMs)}
         </span>
@@ -393,11 +319,6 @@ export default function ClipPlayer({ clip, clipStrip, skeletonProgress, onLive, 
           onSeeked={(event) => onSeeked(event.currentTarget)}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-        />
-        {/* Faded as one layer, so outline, lines and dots don't stack into darker spots. */}
-        <canvas
-          ref={canvasRef}
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-50"
         />
       </div>
 

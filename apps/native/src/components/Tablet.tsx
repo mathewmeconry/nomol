@@ -11,6 +11,7 @@ import { detectionAreas, isInZone, type Zone } from '@nomol/core/detection/zone'
 import { screenLayout, type Layout } from '@nomol/core/layout';
 import type { Clip } from '@nomol/core/recording/clip';
 import { learnFloor, type FloorHint } from '@nomol/core/recording/floor-line';
+import type { Seen } from '@nomol/core/recording/preroll';
 import { createClipRecorder, createStartSound } from '@nomol/native-modules';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -34,7 +35,6 @@ import {
   rememberFrame,
   startRecording,
   type ActiveRecording,
-  type SeenFrame,
 } from '../lib/recording';
 import {
   loadCameraId,
@@ -122,14 +122,7 @@ export default function Tablet() {
   const [boxes, setBoxes] = useState<Boxes>({ poses: [], recording: false });
   const [startSound] = useState(createStartSound);
   const [torchOn, setTorchOn] = useState(false);
-  const {
-    clips,
-    skeletonProgress,
-    add: addClip,
-    remove: removeClip,
-    removeAll: removeAllClips,
-    pauseSkeleton,
-  } = useClips();
+  const { clips, add: addClip, remove: removeClip, removeAll: removeAllClips } = useClips();
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [view, setView] = useState<'live' | 'replay'>('live');
   /** A finished clip, shown once the replay on screen has been watched (`ClipPlayer`). */
@@ -137,7 +130,7 @@ export default function Tablet() {
   const sessionRef = useRef<SessionState>(initialSession);
   const activeRef = useRef<ActiveRecording | null>(null);
   /** While waiting for an automatic start: recent detections. */
-  const seenRef = useRef<SeenFrame[]>([]);
+  const seenRef = useRef<Seen[]>([]);
   const clipStripScrollRef = useRef(0);
   /** The start zone (one of `zones`) the running recording began in. */
   const startZoneRef = useRef<Zone | null>(null);
@@ -327,7 +320,6 @@ export default function Tablet() {
     if (event.reason === 'runUp') addPreroll(active, seenRef.current, event.pose, poses, time);
     activeRef.current = active;
     startZoneRef.current = event.zone;
-    pauseSkeleton(true);
     setRecordError(null);
     if (soundOn) startSound.play();
     setTorchOn(true);
@@ -339,18 +331,14 @@ export default function Tablet() {
     if (!active) return;
     activeRef.current = null;
     const startZone = startZoneRef.current;
-    finishRecording(active)
-      .then(
-        (clip) => {
-          if (startZone) adjustFloor(startZone, clip);
-          addClip(clip);
-          setNextId(clip.id);
-        },
-        (e: unknown) => setRecordError(e instanceof Error ? e.message : String(e)),
-      )
-      .finally(() => {
-        if (!activeRef.current) pauseSkeleton(false);
-      });
+    finishRecording(active).then(
+      (clip) => {
+        if (startZone) adjustFloor(startZone, clip);
+        addClip(clip);
+        setNextId(clip.id);
+      },
+      (e: unknown) => setRecordError(e instanceof Error ? e.message : String(e)),
+    );
   }
 
   /**
@@ -443,7 +431,6 @@ export default function Tablet() {
         <ClipPlayer
           key={current.id}
           clip={current}
-          skeletonProgress={skeletonProgress[current.id] ?? null}
           picture={fit(screen, current.aspectRatio)}
           clipStrip={clipStrip}
           newerClip={nextId !== null}

@@ -6,27 +6,17 @@ import {
   type ClipFrame,
   type RecordedWith,
 } from '@nomol/core/recording/clip';
-import {
-  PREROLL_MAX_MS,
-  tracePreroll,
-  type Seen as PrerollSeen,
-} from '@nomol/core/recording/preroll';
+import { PREROLL_MAX_MS, tracePreroll, type Seen } from '@nomol/core/recording/preroll';
 import type { Recording } from '~/lib/recording/recorder.client';
 import { captureThumbnail } from '~/lib/recording/thumbnail.client';
-import { captureFrame, type SkeletonSample } from '~/lib/skeleton/refiner.client';
 
 /**
  * The clip's thumbnail should come from the middle of the routine, whose timing isn't known
  * in advance, so candidate stills are grabbed this often and one is picked at the end.
  */
 const STILL_EVERY_MS = 500;
-/**
- * How often a frame is saved for the replay skeleton. 10 per second look smooth with
- * interpolation and keep the computation after a recording short.
- */
-const SAMPLE_EVERY_MS = 100;
 
-/** Everything gathered while recording. Times in `frames`, `stills` and `samples` are video times. */
+/** Everything gathered while recording. Times in `frames` and `stills` are video times. */
 export type ActiveRecording = {
   recording: Recording;
   /** The video's time 0, in camera capture time. */
@@ -34,14 +24,10 @@ export type ActiveRecording = {
   startedDate: Date;
   frames: ClipFrame[];
   stills: { time: number; url: string }[];
-  samples: SkeletonSample[];
   zone: Zone;
   aspectRatio: number;
   recordedWith: RecordedWith;
 };
-
-/** Detection results kept for the pre-roll, so its part of the clip gets a skeleton too. */
-export type Seen = PrerollSeen<Promise<Blob>>;
 
 let thumbnailCanvas: HTMLCanvasElement | null = null;
 
@@ -58,20 +44,15 @@ export function beginRecording(
     startedDate: new Date(),
     frames: [],
     stills: [],
-    samples: [],
     zone,
     aspectRatio,
     recordedWith: { appVersion: __APP_VERSION__, ...start },
   };
 }
 
-/** The tracked person's pose, and every `SAMPLE_EVERY_MS` the frame for the skeleton. */
-export function recordPose(active: ActiveRecording, frame: VideoFrame, time: number, pose: Pose) {
-  const now = time - active.startedAt;
-  active.frames.push({ time: now, pose });
-  const last = active.samples.at(-1);
-  if (last && now - last.time < SAMPLE_EVERY_MS) return;
-  active.samples.push({ time: now, image: captureFrame(frame), tracked: pose });
+/** The tracked person's pose. */
+export function recordPose(active: ActiveRecording, time: number, pose: Pose) {
+  active.frames.push({ time: time - active.startedAt, pose });
 }
 
 export function recordStill(active: ActiveRecording, frame: VideoFrame, time: number) {
@@ -84,23 +65,12 @@ export function recordStill(active: ActiveRecording, frame: VideoFrame, time: nu
   });
 }
 
-/** While waiting for an automatic start: what was seen, and frames when someone is there. */
-export function rememberFrame(
-  seen: Seen[],
-  videoFrame: VideoFrame,
-  time: number,
-  poses: Pose[],
-): Seen[] {
-  const recent = seen.filter((frame) => time - frame.time <= PREROLL_MAX_MS);
-  const lastImage = recent.filter((frame) => frame.kept).at(-1);
-  const image =
-    poses.length > 0 && (!lastImage || time - lastImage.time >= SAMPLE_EVERY_MS)
-      ? captureFrame(videoFrame)
-      : null;
-  return [...recent, { time, poses, kept: image }];
+/** While waiting for an automatic start: keeps the detections of the last `PREROLL_MAX_MS`. */
+export function rememberFrame(seen: Seen[], time: number, poses: Pose[]): Seen[] {
+  return [...seen.filter((frame) => time - frame.time <= PREROLL_MAX_MS), { time, poses }];
 }
 
-/** Adds the gymnast's poses and skeleton frames from the pre-roll, before the trigger. */
+/** Adds the gymnast's poses from the pre-roll, before the trigger. */
 export function addPreroll(
   active: ActiveRecording,
   seen: Seen[],
@@ -121,14 +91,10 @@ export function addPreroll(
   for (const frame of traced) {
     active.frames.push({ time: frame.time - active.startedAt, pose: frame.pose });
   }
-  for (const { time: frameTime, pose: tracked, kept: image } of traced) {
-    if (!image) continue;
-    active.samples.push({ time: frameTime - active.startedAt, image, tracked });
-  }
 }
 
 /** The finished clip, with its thumbnail from the middle of the routine. */
-export function toClip(active: ActiveRecording, video: Blob, time: number) {
+export function toClip(active: ActiveRecording, video: Blob, time: number): Clip {
   const durationMs = time - active.startedAt;
   const routine = routineRange({ ...active, durationMs });
   const middle = (routine.startMs + routine.endMs) / 2;
@@ -137,17 +103,15 @@ export function toClip(active: ActiveRecording, video: Blob, time: number) {
       !best || Math.abs(candidate.time - middle) < Math.abs(best.time - middle) ? candidate : best,
     null,
   );
-  const clip: Clip = {
+  return {
     id: crypto.randomUUID(),
     url: URL.createObjectURL(video),
     startedAt: active.startedDate,
     durationMs,
     frames: active.frames,
-    skeleton: [],
     thumbnail: still?.url ?? null,
     zone: active.zone,
     aspectRatio: active.aspectRatio,
     recordedWith: active.recordedWith,
   };
-  return { clip, routine };
 }

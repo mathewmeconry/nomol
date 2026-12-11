@@ -70,7 +70,7 @@ self.onmessage = async (event: MessageEvent<DetectRequest>) => {
     if (request.type === 'load') {
       // Replacing the model (lite when heavy is too slow) keeps detecting with the old one
       // until the new one is ready.
-      const created = await createLandmarker(request.model, 'VIDEO');
+      const created = await createLandmarker(request.model);
       for (const landmarker of landmarkers) landmarker.close();
       landmarkers = [created];
       lastTimes = [-Infinity];
@@ -82,7 +82,7 @@ self.onmessage = async (event: MessageEvent<DetectRequest>) => {
     // Created the first time a second start zone is looked at: that frame is late, but nobody
     // pays for a landmarker never used.
     while (landmarkers.length < areas.length) {
-      landmarkers.push(await createLandmarker(model!, 'VIDEO'));
+      landmarkers.push(await createLandmarker(model!));
       lastTimes.push(-Infinity);
     }
     const start = performance.now();

@@ -4,11 +4,11 @@ import type { Clip, ClipFrame } from './clip';
 
 /**
  * Bump when the JSON layout changes, so old exports can still be read correctly.
- * 2: adds `skeleton` (the replay skeleton) next to `frames` (MediaPipe, live). Until
- * November 2026 RTMPose computed it, since then MediaPipe on turned frames (see `appVersion`).
+ * 2: adds `skeleton`, more body points next to `frames`.
  * 3: adds `appVersion`, `startReason` and `runUp` (null for clips recorded before version 3).
+ * 4: without `skeleton`.
  */
-const EXPORT_VERSION = 3;
+const EXPORT_VERSION = 4;
 
 /** e.g. "nomol-2026-11-10_17-45-02", in local time like the clip list. */
 export function exportBaseName(startedAt: Date): string {
@@ -48,7 +48,6 @@ export function exportData(clip: Clip, userAgent: string) {
     zone: clip.zone,
     userAgent,
     frames: finiteFrames(clip.frames),
-    skeleton: finiteFrames(clip.skeleton),
   };
 }
 
@@ -58,7 +57,8 @@ const frameSchema = z.object({
 });
 
 const exportSchema = z.object({
-  version: z.literal(EXPORT_VERSION),
+  // Phones still hold clips stored as version 3.
+  version: z.literal([3, EXPORT_VERSION]),
   appVersion: z.string().nullable(),
   startReason: z.enum(['sign', 'button', 'runUp']).nullable(),
   runUp: z.enum(['left', 'right', 'any']).nullable(),
@@ -67,12 +67,11 @@ const exportSchema = z.object({
   aspectRatio: z.number().positive(),
   zone: zoneSchema,
   frames: z.array(frameSchema),
-  skeleton: z.array(frameSchema),
 });
 
 /**
- * Reads back what `exportData` wrote (the current version only); the Android app stores its
- * clips this way. Null if it isn't such an export.
+ * Reads back what `exportData` wrote (since version 3); the Android app stores its clips this
+ * way. Null if it isn't such an export.
  */
 export function parseExport(raw: unknown): Omit<Clip, 'id' | 'url' | 'thumbnail'> | null {
   const result = exportSchema.safeParse(raw);

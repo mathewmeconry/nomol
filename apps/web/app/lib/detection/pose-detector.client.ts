@@ -18,8 +18,6 @@ export type PoseDetector = {
     timeMs: number,
     areas: Zone[],
   ) => Promise<{ frame: VideoFrame; poses: Pose[] }>;
-  /** The heavy model, for the replay skeleton: heavy even when live detection fell back to lite. */
-  heavyModel: Uint8Array;
   close: () => void;
 };
 
@@ -31,7 +29,7 @@ export type PoseDetector = {
 export async function createPoseDetector(
   onProgress?: (percent: number) => void,
 ): Promise<PoseDetector> {
-  const heavyModel = await download(modelUrl('heavy'), onProgress);
+  const heavy = await download(modelUrl('heavy'), onProgress);
   const worker = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' });
   const pending = new Map<number, (response: DetectResponse) => void>();
   let nextId = 0;
@@ -48,11 +46,12 @@ export async function createPoseDetector(
     });
   }
 
-  // Copied, not transferred: the replay skeleton needs it too.
-  await ask({ id: nextId++, type: 'load', model: heavyModel }).catch((error: unknown) => {
-    worker.terminate();
-    throw error;
-  });
+  await ask({ id: nextId++, type: 'load', model: heavy }, [heavy.buffer]).catch(
+    (error: unknown) => {
+      worker.terminate();
+      throw error;
+    },
+  );
   let timings: number[] = [];
   let measuring = true;
 
@@ -76,7 +75,6 @@ export async function createPoseDetector(
       measure(response.ms);
       return { frame: response.frame, poses: response.poses };
     },
-    heavyModel,
     close() {
       worker.terminate();
     },

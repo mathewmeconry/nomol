@@ -7,25 +7,22 @@ import { traceBack, type RunUp } from '../detection/session';
  */
 export const PREROLL_MAX_MS = 3000;
 
-/** A detection kept while waiting for an automatic start, with what was saved of its frame. */
-export type Seen<T> = { time: number; poses: Pose[]; kept: T | null };
+/** A detection kept while waiting for an automatic start. */
+export type Seen = { time: number; poses: Pose[] };
 
 /**
  * The gymnast's poses before the trigger, from `videoStart` on, traced back from `pose` (see
- * `traceBack`), each with what was kept of its frame, so the pre-roll gets a skeleton too.
+ * `traceBack`).
  */
-export function tracePreroll<T>(
-  seen: Seen<T>[],
+export function tracePreroll(
+  seen: Seen[],
   videoStart: number,
   pose: Pose,
   poses: Pose[],
   time: number,
   aspectRatio: number,
   runUp: RunUp | null,
-): { time: number; pose: Pose; kept: T | null }[] {
+): { time: number; pose: Pose }[] {
   const inVideo = seen.filter((frame) => frame.time >= videoStart);
-  return traceBack(inVideo, pose, poses, time, aspectRatio, runUp).map((frame) => ({
-    ...frame,
-    kept: inVideo.find((other) => other.time === frame.time)?.kept ?? null,
-  }));
+  return traceBack(inVideo, pose, poses, time, aspectRatio, runUp);
 }
