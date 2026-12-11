@@ -27,10 +27,14 @@ import com.margelo.nitro.camera.MirrorMode
 import com.margelo.nitro.camera.extensions.converters.toSize
 import com.margelo.nitro.camera.extensions.surfaceRotation
 import com.margelo.nitro.camera.public.NativeCameraOutput
+import com.margelo.nitro.NitroModules
 import com.margelo.nitro.core.Promise
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executor
 import kotlin.math.max
 import kotlin.math.min
@@ -49,6 +53,11 @@ private const val KEYFRAME_US = 500_000L
 
 /** Long enough for the automatic start's lead-in of 1.5–3 s (`PREROLL_MAX_MS` in core). */
 private const val BUFFER_US = 3_000_000L
+
+private const val TEST_VIDEO_US = 300_000_000L
+
+/** Less free space than this is left to the clips. */
+private const val TEST_VIDEO_SPACE = 2_000_000_000L
 
 private const val TAG = "NomolRecorder"
 
@@ -102,6 +111,20 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
   private var encoder: Encoder? = null
   private var clip: Clip? = null
   private var wantBuffer = false
+
+  /** A 5-minute video of everything, for testing. */
+  private class TestVideo(
+    val file: File,
+    val muxer: MediaMuxer,
+    val track: Int,
+    val source: Encoder,
+    val startUs: Long,
+  )
+
+  private var testVideo: TestVideo? = null
+
+  /** End of the test videos' names; empty when off. */
+  private var testLabel = ""
 
   /** Why there is no working encoder, reported by the next `start` or `stop`. */
   private var failure: String? = null
@@ -162,6 +185,67 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
     }
   }
 
+  override fun setTestVideos(label: String) {
+    handler.post {
+      if (label == testLabel) return@post
+      closeTestVideo()
+      testLabel = label
+      updateRunning()
+    }
+  }
+
+  /** Writes a sample into the current 5-minute video, or a new one. */
+  private fun writeTestVideo(
+    sample: EncodedSample,
+    from: Encoder,
+  ) {
+    if (testLabel.isEmpty()) return
+    try {
+      val current = testVideo
+      if (current != null && (from !== current.source || (sample.key && sample.timeUs - current.startUs >= TEST_VIDEO_US))) {
+        closeTestVideo()
+      }
+      val video = testVideo ?: openTestVideo(sample, from) ?: return
+      val info = MediaCodec.BufferInfo()
+      info.set(0, sample.data.size, sample.timeUs, if (sample.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+      video.muxer.writeSampleData(video.track, ByteBuffer.wrap(sample.data), info)
+    } catch (e: Exception) {
+      // Only test footage: the clips go on.
+      Log.w(TAG, "Test videos stopped", e)
+      closeTestVideo()
+      testLabel = ""
+      handler.post { updateRunning() }
+    }
+  }
+
+  private fun openTestVideo(
+    sample: EncodedSample,
+    from: Encoder,
+  ): TestVideo? {
+    val format = from.format ?: return null
+    if (!sample.key) return null
+    val dir = NitroModules.applicationContext?.getExternalFilesDir("testvideos") ?: throw Error("No folder")
+    if (dir.usableSpace < TEST_VIDEO_SPACE) throw Exception("Only ${dir.usableSpace} bytes left")
+    val time = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(Date())
+    // Named .mp4 once complete: without its end a video can't be played.
+    val file = File(dir, "test-${time}_$testLabel.part")
+    val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    muxer.setOrientationHint(rotation)
+    val track = muxer.addTrack(format)
+    muxer.start()
+    return TestVideo(file, muxer, track, from, sample.timeUs).also { testVideo = it }
+  }
+
+  private fun closeTestVideo() {
+    val video = testVideo ?: return
+    testVideo = null
+    runCatching {
+      video.muxer.stop()
+      video.file.renameTo(File(video.file.path.removeSuffix(".part") + ".mp4"))
+    }.onFailure { Log.w(TAG, "Could not finish ${video.file.name}", it) }
+    runCatching { video.muxer.release() }
+  }
+
   override fun start(
     path: String,
     fromMs: Double,
@@ -182,6 +266,8 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
       updateRunning()
       val current = encoder ?: return@post
       for (sample in buffer.takeFrom(frameToUs(fromMs))) write(sample, current)
+      // Already running for a test video, the next keyframe may be a while off.
+      if (clip?.muxer == null) requestKeyframe(current)
     }
     return started
   }
@@ -235,6 +321,7 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
     super.dispose()
     handler.post {
       runCatching { finishClip() }
+      closeTestVideo()
       thread.quitSafely()
     }
   }
@@ -283,6 +370,7 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
     request.provideSurface(surface, executor) {
       // The camera no longer delivers here (session closed or reconfigured). A clip being
       // written keeps what it has; `stop` finishes it.
+      if (testVideo?.source === encoder) closeTestVideo()
       if (this.encoder === encoder) {
         this.encoder = null
         buffer.clear()
@@ -347,6 +435,7 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
       val timeUs = toBoottime(ptsNs, clock, CameraClock.offsetNs()) / 1000
       val sample = EncodedSample(bytes, timeUs, info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0)
       keepKeyframesClose(owner, sample)
+      writeTestVideo(sample, owner)
       if (clip != null) {
         write(sample, owner)
       } else if (wantBuffer) {
@@ -394,8 +483,8 @@ class HybridClipRecorder : HybridClipRecorderSpec() {
   /** The encoder drops camera frames (costs nothing) unless buffering or recording. */
   private fun updateRunning() {
     val encoder = encoder ?: return
-    val run = wantBuffer || clip != null
-    if (!run) buffer.clear()
+    val run = wantBuffer || clip != null || testLabel.isNotEmpty()
+    if (!wantBuffer) buffer.clear()
     if (run == encoder.running) return
     encoder.running = run
     setParameter(encoder, MediaCodec.PARAMETER_KEY_SUSPEND, if (run) 0 else 1)

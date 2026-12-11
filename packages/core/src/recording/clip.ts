@@ -29,6 +29,8 @@ export type RecordedWith = {
   startReason: Extract<SessionEvent, { type: 'start' }>['reason'];
   /** Automatic start setting, null when off. */
   runUp: RunUp | null;
+  /** How the gymnast was followed: by their pose, or as a blob (Android experiment). */
+  tracking?: 'poses' | 'blobs';
 };
 
 /** Shown before the first element, e.g. the run-up. */

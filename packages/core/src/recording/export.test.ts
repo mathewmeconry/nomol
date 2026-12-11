@@ -10,7 +10,7 @@ const CLIP: Clip = {
   thumbnail: 'data:image/jpeg;base64,abc',
   zone: { left: 0.3, top: 0.35, right: 0.7, bottom: 0.95 },
   aspectRatio: 16 / 9,
-  recordedWith: { appVersion: 'abc1234', startReason: 'runUp', runUp: 'left' },
+  recordedWith: { appVersion: 'abc1234', startReason: 'runUp', runUp: 'left', tracking: 'blobs' },
 };
 
 describe('exportBaseName', () => {
@@ -23,10 +23,11 @@ describe('exportData', () => {
   it('contains what is needed to replay the detection', () => {
     const clip = CLIP;
     expect(exportData(clip, 'test-agent')).toEqual({
-      version: 4,
+      version: 5,
       appVersion: 'abc1234',
       startReason: 'runUp',
       runUp: 'left',
+      tracking: 'blobs',
       startedAt: '2026-11-10T16:05:02.000Z',
       durationMs: 8000,
       aspectRatio: 16 / 9,
@@ -66,8 +67,10 @@ describe('parseExport', () => {
 
   it('reads a clip stored as version 3, with a skeleton', () => {
     const { id: _id, url: _url, thumbnail: _thumbnail, ...stored } = CLIP;
-    const json = { ...exportData(CLIP, 'test-agent'), version: 3, skeleton: CLIP.frames };
-    expect(parseExport(json)).toEqual(stored);
+    const { tracking: _tracking, ...data } = exportData(CLIP, 'test-agent');
+    const json = { ...data, version: 3, skeleton: CLIP.frames };
+    const { tracking: _unknown, ...recordedWith } = CLIP.recordedWith!;
+    expect(parseExport(json)).toEqual({ ...stored, recordedWith });
   });
 
   it('refuses other versions and broken data', () => {

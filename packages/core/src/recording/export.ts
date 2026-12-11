@@ -7,8 +7,9 @@ import type { Clip, ClipFrame } from './clip';
  * 2: adds `skeleton`, more body points next to `frames`.
  * 3: adds `appVersion`, `startReason` and `runUp` (null for clips recorded before version 3).
  * 4: without `skeleton`.
+ * 5: adds `tracking`, how the gymnast was followed (null when unknown).
  */
-const EXPORT_VERSION = 4;
+const EXPORT_VERSION = 5;
 
 /** e.g. "nomol-2026-11-10_17-45-02", in local time like the clip list. */
 export function exportBaseName(startedAt: Date): string {
@@ -42,6 +43,7 @@ export function exportData(clip: Clip, userAgent: string) {
     appVersion: clip.recordedWith?.appVersion ?? null,
     startReason: clip.recordedWith?.startReason ?? null,
     runUp: clip.recordedWith?.runUp ?? null,
+    tracking: clip.recordedWith?.tracking ?? null,
     startedAt: clip.startedAt.toISOString(),
     durationMs: Number.isFinite(clip.durationMs) ? clip.durationMs : 0,
     aspectRatio: clip.aspectRatio,
@@ -57,11 +59,12 @@ const frameSchema = z.object({
 });
 
 const exportSchema = z.object({
-  // Phones still hold clips stored as version 3.
-  version: z.literal([3, EXPORT_VERSION]),
+  // Phones still hold clips stored as earlier versions.
+  version: z.literal([3, 4, EXPORT_VERSION]),
   appVersion: z.string().nullable(),
   startReason: z.enum(['sign', 'button', 'runUp']).nullable(),
   runUp: z.enum(['left', 'right', 'any']).nullable(),
+  tracking: z.enum(['poses', 'blobs']).nullable().default(null),
   startedAt: z.iso.datetime(),
   durationMs: z.number().nonnegative(),
   aspectRatio: z.number().positive(),
@@ -76,11 +79,21 @@ const exportSchema = z.object({
 export function parseExport(raw: unknown): Omit<Clip, 'id' | 'url' | 'thumbnail'> | null {
   const result = exportSchema.safeParse(raw);
   if (!result.success) return null;
-  const { version: _version, appVersion, startReason, runUp, startedAt, ...data } = result.data;
+  const {
+    version: _version,
+    appVersion,
+    startReason,
+    runUp,
+    tracking,
+    startedAt,
+    ...data
+  } = result.data;
   return {
     ...data,
     startedAt: new Date(startedAt),
     recordedWith:
-      appVersion !== null && startReason !== null ? { appVersion, startReason, runUp } : undefined,
+      appVersion !== null && startReason !== null
+        ? { appVersion, startReason, runUp, ...(tracking && { tracking }) }
+        : undefined,
   };
 }

@@ -13,6 +13,7 @@ export const SETTINGS_KEYS = {
   zoom: 'nomol.zoom',
   sound: 'nomol.sound',
   blobs: 'nomol.blobs',
+  testVideos: 'nomol.testVideos',
 } as const;
 
 /** Lower middle of the picture: a reasonable guess until the coach draws the real zone. */

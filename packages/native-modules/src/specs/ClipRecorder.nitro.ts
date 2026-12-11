@@ -14,6 +14,12 @@ export interface ClipRecorder extends HybridObject<{ android: 'kotlin' }> {
    * scanner).
    */
   readonly output: CameraOutput;
+  /**
+   * Also writes everything the camera sees, as 5-minute videos into the app's external files
+   * (`testvideos/`, `adb pull`-able): footage for testing. `label` ends their names; off when
+   * empty, and by itself when the phone runs out of space.
+   */
+  setTestVideos(label: string): void;
   /** Keep encoding into the buffer while waiting; off, the encoder only runs while recording. */
   setBuffering(on: boolean): void;
   /**

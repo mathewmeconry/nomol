@@ -20,7 +20,11 @@ Requirements, as agreed with the owner:
   becomes the clip: it starts 1.5–3 s before the trigger. Nothing else is kept. "Auto bei Tempo"
   does the same for anyone faster than walking (≥ 4 torso lengths per second) in any direction,
   for all apparatus: swinging on the rings, a run-up on the floor.
-- **Nothing is recorded without a sign, button press or automatic start.**
+- **Nothing is recorded without a sign, button press or automatic start.** Only exception:
+  "Testvideos" in the Android settings (off by default), for gathering footage: everything the
+  camera sees as 5-minute videos, not shown in the app, in
+  `/sdcard/Android/data/ch.nomol.app/files/testvideos/` (named after the tracking in use,
+  `.part` while being written); it stops by itself below 2 GB of free space.
 - **Following:** only the person who started is tracked; others in the picture are ignored and
   get no boxes.
 - **Stopping:** when the recorded gymnast shows the start sign (held ~1 s, anywhere in the
@@ -514,7 +518,7 @@ The thresholds were tuned on a single demo video. Real gym data will likely need
   for delivery and detection latency. Verified to line up within about a frame by re-detecting
   on the replay.
 
-## Export format (`.nomol.txt`, JSON, version 4)
+## Export format (`.nomol.txt`, JSON, version 5)
 
 `{ version, appVersion, startedAt, durationMs, aspectRatio, zone, startReason, runUp, userAgent,
 frames }`. `appVersion` is the commit that recorded the clip, `startReason` `sign`,
@@ -525,7 +529,8 @@ with `time` in ms relative to the video's start; times can be slightly negative.
 while recording are included, so start detection can't be replayed from an export, but stop
 timing and tracking can be analyzed alongside the video. Versions 2 and 3 also had `skeleton`, more
 body points in the same layout (ignored when read); versions 1 and 2 had no `appVersion`,
-`startReason`, `runUp`. The apps read versions 3 and 4.
+`startReason`, `runUp`. Version 5 adds `tracking`: `poses`, or `blobs` for a recording followed as
+a blob (see Stack), null when unknown. The apps read versions 3 to 5.
 
 ## Labelling training data
 

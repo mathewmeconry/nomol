@@ -56,6 +56,15 @@ export function saveBlobs(on: boolean) {
   Storage.setItemSync(SETTINGS_KEYS.blobs, on ? 'on' : 'off');
 }
 
+/** Everything the camera sees as 5-minute videos, footage for testing: off unless switched on. */
+export function loadTestVideos(): boolean {
+  return Storage.getItemSync(SETTINGS_KEYS.testVideos) === 'on';
+}
+
+export function saveTestVideos(on: boolean) {
+  Storage.setItemSync(SETTINGS_KEYS.testVideos, on ? 'on' : 'off');
+}
+
 export function loadSoundOn(): boolean {
   return parseSoundOn(Storage.getItemSync(SETTINGS_KEYS.sound));
 }

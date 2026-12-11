@@ -48,12 +48,14 @@ import {
   loadCameraId,
   loadRunUp,
   loadSoundOn,
+  loadTestVideos,
   loadWide,
   loadZones,
   saveBlobs,
   saveCameraId,
   saveRunUp,
   saveSoundOn,
+  saveTestVideos,
   saveWide,
   saveZones,
 } from '../lib/settings';
@@ -170,6 +172,7 @@ export default function Tablet() {
   const mirrored = device?.position === 'front';
 
   const [blobs, setBlobs] = useState(loadBlobs);
+  const [testVideos, setTestVideos] = useState(loadTestVideos);
   const [blobTracker] = useState(createBlobTracker);
   /** The running recording is followed as a blob (`blobTracker`), not by its skeleton. */
   const blobRecordingRef = useRef(false);
@@ -298,6 +301,11 @@ export default function Tablet() {
       seenRef.current = [];
     };
   }, [clipRecorder, buffering]);
+
+  // Named after how the gymnasts were followed meanwhile.
+  useEffect(() => {
+    clipRecorder.setTestVideos(testVideos ? (blobs ? 'blobs' : 'poses') : '');
+  }, [clipRecorder, testVideos, blobs]);
 
   // Back returns to the live picture and never leaves the app, which hangs at the apparatus and
   // would otherwise close by a stray swipe. Settings and the start sheet close on it themselves.
@@ -439,6 +447,9 @@ export default function Tablet() {
           byRunUp && runUp !== 'any' ? RUN_UP_IDLE_MS : IDLE_MS,
           byRunUp,
         );
+      }
+      if (activeRef.current) {
+        activeRef.current.recordedWith.tracking = blobRecordingRef.current ? 'blobs' : 'poses';
       }
     } else if (!activeRef.current && buffering) {
       seenRef.current = rememberFrame(seenRef.current, time, poses);
@@ -674,6 +685,11 @@ export default function Tablet() {
         onBlobs={(on) => {
           saveBlobs(on);
           setBlobs(on);
+        }}
+        testVideos={testVideos}
+        onTestVideos={(on) => {
+          saveTestVideos(on);
+          setTestVideos(on);
         }}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

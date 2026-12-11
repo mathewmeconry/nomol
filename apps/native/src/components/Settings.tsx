@@ -50,6 +50,8 @@ type Props = {
   onSound: (on: boolean) => void;
   blobs: boolean;
   onBlobs: (on: boolean) => void;
+  testVideos: boolean;
+  onTestVideos: (on: boolean) => void;
   /** Camera and zoom can't change during a recording. */
   recording: boolean;
   clipCount: number;
@@ -70,6 +72,8 @@ export default function Settings({
   onSound,
   blobs,
   onBlobs,
+  testVideos,
+  onTestVideos,
   recording,
   clipCount,
   onDeleteAll,
@@ -148,6 +152,16 @@ export default function Settings({
                 value={blobs}
                 disabled={recording}
                 onValueChange={onBlobs}
+              />
+            </View>
+            <View style={styles.row}>
+              <Text style={[styles.text, styles.grow]}>
+                Testvideos: filmt dauernd alles mit, in Videos von 5 Minuten (je etwa 450 MB).
+              </Text>
+              <Switch
+                accessibilityLabel="Testvideos"
+                value={testVideos}
+                onValueChange={onTestVideos}
               />
             </View>
 
