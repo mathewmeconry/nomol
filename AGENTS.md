@@ -208,6 +208,20 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   video's keyframe nearest the routine's middle (`saveThumbnail`, upright, long side 640). While
   buffering it keeps the last 3 s of detections; on an automatic start the runner is traced back
   over them (core's `tracePreroll`, as in the web app) and their poses join the clip.
+- Android blob following (experiment, "Neue Verfolgung" in the settings, off by default):
+  `HybridBlobTracker.kt` learns the background of the fixed camera in a small picture (long side
+  320, ~11 per second) as a mixture of Gaussians per pixel (`Background.kt`) and follows what
+  differs from it as blobs (`BlobRecorder.kt`, JVM-tested), realigning after a bump by sliding to
+  the least difference. Waiting, MediaPipe only runs where a blob is in a start area, plus once a
+  second; sign, button and automatic start work as before. A recording then follows the blob at
+  the gymnast's torso instead of the skeleton (`followBlobs` in `Tablet.tsx`); where there is no
+  blob it falls back to the skeleton. Blobs that merged pass the recording on only after 1 s
+  together; it ends when every recorded blob has only stood (6 s, 2.5 s at Sprung) or is gone
+  (1.5 s, 3 s from an element). MediaPipe looks at each recorded blob twice a second: upright or
+  not, dropped after 4 looks without a person; those poses (2 per second) are all that trimming
+  and the floor line get. The start sign doesn't end such a recording. Pixel 8 waiting in an empty
+  scene: ~29 ms per picture, CPU 82 % instead of 177 %. Tried in a browser on three gym videos:
+  right on the floor, wrong on the rings with several gymnasts swinging past a group.
 - Android clips (`src/lib/clip-store.ts`): one folder per clip in the app's documents
   (`clips/<start ms>/`): `<export name>.mp4`, `<export name>.nomol.txt` (core's `exportData`,
   read back with `parseExport`), `thumbnail.jpg`. Kept until
@@ -311,6 +325,7 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
 `packages/native-modules/` (Android only): Nitro specs in `src/specs/`, Kotlin in
 `android/src/main/java/com/margelo/nitro/nomol/` (`HybridPoseLandmarker.kt`,
 `Landmarkers.kt` its model loading, `VideoFrame.kt` the thumbnail's frame turned upright,
+`HybridBlobTracker.kt`, `Background.kt` and `BlobRecorder.kt` following blobs,
 `HybridClipRecorder.kt`, `SampleBuffer.kt` and `CameraClock.kt` the recording,
 `HybridStartSound.kt` (its `ToneGenerator` created on the first beep; a failure only costs the beep),
 `HybridFileShare.kt`), JVM unit tests in `android/src/test/`, model download in

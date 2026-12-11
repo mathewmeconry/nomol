@@ -7,7 +7,7 @@ import {
 import { measureSpeed } from '@nomol/core/detection/model-speed';
 import type { Pose } from '@nomol/core/detection/pose';
 import { mergeAreas, type Zone } from '@nomol/core/detection/zone';
-import { createPoseLandmarker } from '@nomol/native-modules';
+import { createPoseLandmarker, type Blobs, type BlobTracker } from '@nomol/native-modules';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFrameOutput, type Frame } from 'react-native-vision-camera';
 import { createSynchronizable, scheduleOnRN } from 'react-native-worklets';
@@ -30,6 +30,8 @@ type Look = {
   /** The preview mirrors front cameras. */
   mirrored: boolean;
   paused: boolean;
+  /** Follow blobs (`BlobTracker`): MediaPipe then only looks where something changed. */
+  blobs: boolean;
 };
 
 /** One detection as it leaves the worklet. */
@@ -43,9 +45,12 @@ type Raw = {
   height: number;
   rotation: number;
   mirrored: boolean;
+  blobs: Blobs | null;
 };
 
 export type Detected = {
+  /** Null unless blobs are followed. */
+  blobs: Blobs | null;
   /** In picture coordinates, as on screen. */
   poses: Pose[];
   /** When the camera captured the frame, in ms. */
@@ -60,10 +65,13 @@ export type Detected = {
  * Results go to `onDetected` on the JS thread. Starts on the heavy model and switches to lite
  * when that is too slow (`measureSpeed`).
  */
-export function usePoseDetection(onDetected: (detected: Detected) => void) {
+export function usePoseDetection(
+  onDetected: (detected: Detected) => void,
+  blobTracker: BlobTracker,
+) {
   const [landmarker] = useState(createPoseLandmarker);
   const [look] = useState(() =>
-    createSynchronizable<Look>({ areas: [WHOLE], mirrored: false, paused: true }),
+    createSynchronizable<Look>({ areas: [WHOLE], mirrored: false, paused: true, blobs: false }),
   );
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,9 +98,10 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
         poses: mergeAreas(posesInAreas(raw.landmarks, raw.counts, areas), aspectRatio),
         time: raw.time,
         aspectRatio,
+        blobs: raw.blobs,
       });
       const timings = timingsRef.current;
-      if (!timings) return;
+      if (!timings || raw.crops.length === 0) return;
       const speed = measureSpeed(timings, raw.ms);
       timingsRef.current = speed.slow ? null : speed.timings;
       // Stays on heavy if lite fails to load.
@@ -105,15 +114,54 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
     (frame: Frame) => {
       'worklet';
       try {
-        const { areas, mirrored, paused } = look.getDirty();
+        const { areas, mirrored, paused, blobs: follow } = look.getDirty();
         if (paused) return;
         const rotation = ROTATION[frame.orientation];
-        const crops = areas.map((area) =>
+        const blobs = follow
+          ? blobTracker.track(frame, rotation, mirrored, frame.timestamp / 1e6)
+          : null;
+        let lookAt = areas;
+        if (blobs?.recording) {
+          // Only whether there is someone in a recorded blob and if they stand, twice a second.
+          const [left, top, right, bottom] = blobs.dueBox;
+          const padX = (right - left) * 0.25 + 0.02;
+          const padY = (bottom - top) * 0.25 + 0.02;
+          lookAt =
+            blobs.due < 0
+              ? []
+              : [
+                  {
+                    left: Math.max(left - padX, 0),
+                    top: Math.max(top - padY, 0),
+                    right: Math.min(right + padX, 1),
+                    bottom: Math.min(bottom + padY, 1),
+                  },
+                ];
+        } else if (blobs && !blobs.lookAnyway) {
+          // Waiting: only where something changed in a start zone's area.
+          lookAt = areas.filter((area) => {
+            for (let i = 0; i + 3 < blobs.boxes.length; i += 4) {
+              if (
+                blobs.boxes[i] < area.right &&
+                blobs.boxes[i + 2] > area.left &&
+                blobs.boxes[i + 1] < area.bottom &&
+                blobs.boxes[i + 3] > area.top
+              ) {
+                return true;
+              }
+            }
+            return false;
+          });
+        }
+        const crops = lookAt.map((area) =>
           bufferCrop(area, frame.width, frame.height, { rotation, mirrored }),
         );
         // Nanoseconds since boot; MediaPipe and the session work in ms.
         const time = frame.timestamp / 1e6;
-        const { landmarks, counts, ms } = landmarker.detect(frame, crops, rotation, mirrored, time);
+        const { landmarks, counts, ms } =
+          crops.length > 0
+            ? landmarker.detect(frame, crops, rotation, mirrored, time)
+            : { landmarks: [], counts: [], ms: 0 };
         scheduleOnRN(deliver, {
           landmarks,
           counts,
@@ -124,12 +172,13 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
           height: frame.height,
           rotation,
           mirrored,
+          blobs,
         });
       } finally {
         frame.dispose();
       }
     },
-    [look, landmarker, deliver],
+    [look, landmarker, blobTracker, deliver],
   );
 
   const frameOutput = useFrameOutput({
@@ -141,8 +190,8 @@ export function usePoseDetection(onDetected: (detected: Detected) => void) {
 
   /** Where to look next; nothing is detected while `paused` or before the model is loaded. */
   const setLook = useCallback(
-    (areas: Zone[], mirrored: boolean, paused: boolean) => {
-      look.setBlocking({ areas, mirrored, paused: paused || !ready });
+    (areas: Zone[], mirrored: boolean, paused: boolean, blobs: boolean) => {
+      look.setBlocking({ areas, mirrored, paused: paused || !ready, blobs });
     },
     [look, ready],
   );

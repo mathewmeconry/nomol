@@ -1,5 +1,7 @@
-import type { Pose } from '@nomol/core/detection/pose';
+import { boundingBox, scalePose, torsoCenter, type Pose } from '@nomol/core/detection/pose';
 import {
+  IDLE_MS,
+  RUN_UP_IDLE_MS,
   gymnastArea,
   initialSession,
   step,
@@ -7,12 +9,17 @@ import {
   type SessionEvent,
   type SessionState,
 } from '@nomol/core/detection/session';
-import { detectionAreas, isInZone, type Zone } from '@nomol/core/detection/zone';
+import { detectionAreas, isInZone, isUpright, type Zone } from '@nomol/core/detection/zone';
 import { screenLayout, type Layout } from '@nomol/core/layout';
 import type { Clip } from '@nomol/core/recording/clip';
 import { learnFloor, type FloorHint } from '@nomol/core/recording/floor-line';
 import type { Seen } from '@nomol/core/recording/preroll';
-import { createClipRecorder, createStartSound } from '@nomol/native-modules';
+import {
+  createBlobTracker,
+  createClipRecorder,
+  createStartSound,
+  type Blobs,
+} from '@nomol/native-modules';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
@@ -37,11 +44,13 @@ import {
   type ActiveRecording,
 } from '../lib/recording';
 import {
+  loadBlobs,
   loadCameraId,
   loadRunUp,
   loadSoundOn,
   loadWide,
   loadZones,
+  saveBlobs,
   saveCameraId,
   saveRunUp,
   saveSoundOn,
@@ -160,7 +169,11 @@ export default function Tablet() {
   const wideZoom = device && device.minZoom < 1 ? device.minZoom : undefined;
   const mirrored = device?.position === 'front';
 
-  const detection = usePoseDetection(onDetected);
+  const [blobs, setBlobs] = useState(loadBlobs);
+  const [blobTracker] = useState(createBlobTracker);
+  /** The running recording is followed as a blob (`blobTracker`), not by its skeleton. */
+  const blobRecordingRef = useRef(false);
+  const detection = usePoseDetection(onDetected, blobTracker);
   const { setLook } = detection;
   const previewOutput = usePreviewOutput();
   const [clipRecorder] = useState(createClipRecorder);
@@ -272,8 +285,9 @@ export default function Tablet() {
       ),
       mirrored,
       editingZone,
+      blobs,
     );
-  }, [setLook, zones, aspectRatio, mirrored, editingZone, runUp]);
+  }, [setLook, zones, aspectRatio, mirrored, editingZone, runUp, blobs]);
 
   // Automatic starts come late, so the recorder keeps the last seconds encoded while waiting,
   // and the detections.
@@ -354,8 +368,56 @@ export default function Tablet() {
     setFloorUndo(zones);
   }
 
-  function onDetected({ poses, time, aspectRatio: frameAspect }: Detected) {
+  /** A frame of a recording followed as a blob: it ends when the blob tracker says so. */
+  function followBlobs({ poses, time, aspectRatio: frameAspect }: Detected, found: Blobs) {
+    const active = activeRef.current;
+    if (found.due >= 0) {
+      const [left, top, right, bottom] = found.dueBox;
+      const inside = poses.filter((pose) => {
+        const { x, y } = torsoCenter(pose);
+        return x > left - 0.02 && x < right + 0.02 && y > top - 0.02 && y < bottom + 0.02;
+      });
+      blobTracker.checked(
+        found.due,
+        inside.length,
+        inside.every((pose) => isUpright(scalePose(pose, frameAspect))),
+      );
+      // For trimming the replay: whoever is in an element, else the first.
+      const pose =
+        inside.find((other) => !isUpright(scalePose(other, frameAspect))) ?? inside.at(0);
+      if (active && pose) recordFrame(active, time, pose);
+    }
+    if (found.stopped !== '' || !active) {
+      stopByHand();
+      return;
+    }
+    // A box is drawn around a pose's points: the blob's corners will do.
+    const corners = [];
+    for (let i = 0; i + 3 < found.recorded.length; i += 4) {
+      const [left, top, right, bottom] = found.recorded.slice(i, i + 4);
+      corners.push([
+        { x: left, y: top },
+        { x: right, y: bottom },
+      ]);
+    }
+    setBoxes({ poses: corners, recording: true });
+  }
+
+  function onDetected(detected: Detected) {
+    const { poses, time, aspectRatio: frameAspect } = detected;
     if (editingZone) return;
+    if (detected.blobs && poses.length > 0) {
+      blobTracker.saw(
+        poses.flatMap((pose) => {
+          const { left, top, right, bottom } = boundingBox(pose);
+          return [left, top, right, bottom];
+        }),
+      );
+    }
+    if (blobRecordingRef.current) {
+      if (detected.blobs) followBlobs(detected, detected.blobs);
+      return;
+    }
     const result = step(sessionRef.current, {
       time,
       poses,
@@ -367,6 +429,17 @@ export default function Tablet() {
     sessionRef.current = result.state;
     if (result.event?.type === 'start') {
       recordingStarted(result.event, poses, time, frameAspect);
+      if (blobs && detected.blobs) {
+        const { x, y } = torsoCenter(result.event.pose);
+        const byRunUp = result.event.reason === 'runUp';
+        // Without a blob there (the background isn't known yet) the skeleton is followed.
+        blobRecordingRef.current = blobTracker.start(
+          x,
+          y,
+          byRunUp && runUp !== 'any' ? RUN_UP_IDLE_MS : IDLE_MS,
+          byRunUp,
+        );
+      }
     } else if (!activeRef.current && buffering) {
       seenRef.current = rememberFrame(seenRef.current, time, poses);
     }
@@ -379,6 +452,7 @@ export default function Tablet() {
       detectionAreas(zones, frameAspect, gymnastArea(result.state, frameAspect), runUp !== null),
       mirrored,
       false,
+      blobs,
     );
 
     setStatus(
@@ -400,6 +474,8 @@ export default function Tablet() {
   function stopByHand() {
     // Back to waiting for a start, as after a stop by sign, idling or leaving.
     sessionRef.current = initialSession;
+    if (blobRecordingRef.current) blobTracker.stop();
+    blobRecordingRef.current = false;
     setStatus('idle');
     setBoxes({ poses: [], recording: false });
     recordingStopped();
@@ -594,6 +670,11 @@ export default function Tablet() {
       )}
 
       <Settings
+        blobs={blobs}
+        onBlobs={(on) => {
+          saveBlobs(on);
+          setBlobs(on);
+        }}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         devices={devices}

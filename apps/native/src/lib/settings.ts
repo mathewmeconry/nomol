@@ -47,6 +47,15 @@ export function saveWide(wide: boolean) {
   Storage.setItemSync(SETTINGS_KEYS.zoom, formatWide(wide));
 }
 
+/** Following blobs instead of skeletons (`BlobTracker`): an experiment, off unless switched on. */
+export function loadBlobs(): boolean {
+  return Storage.getItemSync(SETTINGS_KEYS.blobs) === 'on';
+}
+
+export function saveBlobs(on: boolean) {
+  Storage.setItemSync(SETTINGS_KEYS.blobs, on ? 'on' : 'off');
+}
+
 export function loadSoundOn(): boolean {
   return parseSoundOn(Storage.getItemSync(SETTINGS_KEYS.sound));
 }

@@ -48,6 +48,8 @@ type Props = {
   onWide: (wide: boolean) => void;
   soundOn: boolean;
   onSound: (on: boolean) => void;
+  blobs: boolean;
+  onBlobs: (on: boolean) => void;
   /** Camera and zoom can't change during a recording. */
   recording: boolean;
   clipCount: number;
@@ -66,6 +68,8 @@ export default function Settings({
   onWide,
   soundOn,
   onSound,
+  blobs,
+  onBlobs,
   recording,
   clipCount,
   onDeleteAll,
@@ -134,6 +138,19 @@ export default function Settings({
               <Switch accessibilityLabel="Piepton" value={soundOn} onValueChange={onSound} />
             </View>
 
+            <Text style={styles.heading}>Experiment</Text>
+            <View style={styles.row}>
+              <Text style={[styles.text, styles.grow]}>
+                Neue Verfolgung: erkennt, was sich im Bild verändert. Das Handy muss fest stehen.
+              </Text>
+              <Switch
+                accessibilityLabel="Neue Verfolgung"
+                value={blobs}
+                disabled={recording}
+                onValueChange={onBlobs}
+              />
+            </View>
+
             <Text style={styles.heading}>Aufnahmen</Text>
             {/* Two taps, because the clips are gone for good. */}
             <Pressable
@@ -191,6 +208,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   title: { color: colors.text, fontSize: 18, fontWeight: '600' },
   content: { gap: 8 },
+  grow: { flex: 1 },
   heading: { color: colors.text, fontSize: 14, fontWeight: '600', marginTop: 8 },
   row: {
     flexDirection: 'row',

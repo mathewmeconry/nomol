@@ -15,6 +15,12 @@
         "implementationClassName": "HybridPoseLandmarker"
       }
     },
+    "BlobTracker": {
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridBlobTracker"
+      }
+    },
     "StartSound": {
       "android": {
         "language": "kotlin",
