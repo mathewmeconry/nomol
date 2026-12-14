@@ -29,6 +29,8 @@ export const IDLE_MS = 6000;
  * eye, with the gymnast standing after the landing or a passer-by who had set it off gone.
  */
 export const RUN_UP_IDLE_MS = 2500;
+/** How long the gymnast must stand or not stand to leave or enter an element (`inElement`). */
+export const ELEMENT_MIN_MS = 300;
 /**
  * Largest torso jump between sightings of the recorded gymnast. Going into a salto the torso
  * centre moved 0.32 in one frame (67 ms). Larger than `MAX_JUMP`, because the people around are
@@ -175,6 +177,16 @@ type Recording = SignState & {
    * the rest of a 30 s clip.
    */
   lastElementAt: number | null;
+  /**
+   * In an element, changed only when the gymnast has stood or not stood for `ELEMENT_MIN_MS`
+   * (`standingSince` with `standingNow`, the last frame's judgement): single misjudged frames
+   * (knees, ankles) of a standing gymnast kept resetting the idle wait, on the Reck recordings
+   * ran on for 13–21 s after the dismount; at the bottom of a swing on the rings single frames
+   * look like standing.
+   */
+  inElement: boolean;
+  standingNow: boolean;
+  standingSince: number;
   /** Torso lengths of the last sightings (`GROWTH_SIZES`), for `MAX_GROWTH` and `gymnastArea`. */
   sizes: number[];
   /** Frames in a row the gymnast wasn't found in. */
@@ -274,6 +286,9 @@ function startRecording(
     others: othersThan(pose, frame.poses),
     // An automatic start counts as an element (see `lastElementAt`).
     lastElementAt: reason === 'runUp' ? frame.time : null,
+    inElement: false,
+    standingNow: true,
+    standingSince: frame.time,
     sizes: [torsoLength(pose)],
     missed: 0,
     ...sign,
@@ -401,7 +416,9 @@ function stepRecording(state: Recording, frame: Frame): StepResult {
   // showing up next to that spot was often someone who had been hidden behind them. In the air
   // they come back: on the rings a swing left the picture at the side and the gymnast came back
   // 0.4 s later, 0.26 further in. (Nor at the top: a salto may leave the picture there.)
-  const inElement = state.lastElementAt === state.lastSeen;
+  // Not standing in the last frame she was seen in (whether or not that already counts as an
+  // element), or at an automatic start.
+  const inElement = !state.standingNow || state.lastElementAt === state.lastSeen;
   const atSide =
     !inElement &&
     Math.min(state.target.x, frame.aspectRatio - state.target.x) < SIDE_TORSOS * state.size;
@@ -449,7 +466,9 @@ function stepRecording(state: Recording, frame: Frame): StepResult {
       target: pose,
     };
   }
-  const lastElementAt = standing ? state.lastElementAt : frame.time;
+  const standingSince = standing === state.standingNow ? state.standingSince : frame.time;
+  const element = frame.time - standingSince >= ELEMENT_MIN_MS ? !standing : state.inElement;
+  const lastElementAt = element ? frame.time : state.lastElementAt;
   const idleMs = oneJump ? RUN_UP_IDLE_MS : IDLE_MS;
   if (lastElementAt !== null && frame.time - lastElementAt >= idleMs) {
     return { state: initialSession, event: { type: 'stop', reason: 'idle' }, target: pose };
@@ -464,6 +483,9 @@ function stepRecording(state: Recording, frame: Frame): StepResult {
       lastSeen: frame.time,
       others,
       lastElementAt,
+      inElement: element,
+      standingNow: standing,
+      standingSince,
       sizes: [...state.sizes, torsoLength(pose)].slice(-GROWTH_SIZES),
       missed: 0,
     },

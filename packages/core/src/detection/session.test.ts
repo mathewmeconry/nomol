@@ -348,6 +348,27 @@ describe('stopping', () => {
     expect(events[0].time).toBeGreaterThanOrEqual(1500 + IDLE_MS);
   });
 
+  it('stops although single frames of the standing gymnast look like an element', () => {
+    // Standing after the routine, every 2 s one frame is misjudged (feet lifted off the floor).
+    const noise = (t: number) => t > 2500 && Math.round(t) % 2000 < 1000 / FPS;
+    const scene: Scene = (t) => [
+      makePose({ x: 0.45, feetY: 0.9, lift: noise(t) ? 0.3 : upAndDown(t) }),
+    ];
+    const { events } = run(scene, LONG, { from: recording(0.45) });
+    expect(events).toHaveLength(1);
+    expect(events[0].event).toEqual({ type: 'stop', reason: 'idle' });
+    expect(events[0].time).toBeLessThan(2000 + IDLE_MS + 500);
+  });
+
+  it('keeps recording a long swing although single frames look like standing', () => {
+    // Off the floor for the whole time; once a second a frame at the bottom of the swing has the
+    // feet on the floor line.
+    const touch = (t: number) => Math.round(t) % 1000 < 1000 / FPS;
+    const scene: Scene = (t) => [makePose({ x: 0.45, feetY: 0.9, lift: touch(t) ? 0 : liftAt(t) })];
+    const { events } = run(scene, LONG, { from: recording(0.45) });
+    expect(events).toHaveLength(0);
+  });
+
   it('stops when the gymnast walks around after the routine', () => {
     const scene: Scene = (t) => [
       makePose({ x: t < 2000 ? 0.45 : 0.45 + (t - 2000) / 50000, feetY: 0.9, lift: upAndDown(t) }),

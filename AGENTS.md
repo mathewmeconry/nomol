@@ -38,7 +38,10 @@ Requirements, as agreed with the owner:
   automatic start counts as an element, so someone who set it off and then only stands stops it
   too. Waiting before the routine (sign or button start)
   and short breaks between elements must not stop it. An element is anything but both feet on the
-  floor; hands don't count as feet (handstand, support on the Reck, balancing on one leg). A sign
+  floor; hands don't count as feet (handstand, support on the Reck, balancing on one leg). It
+  begins or ends only after 300 ms of it (`ELEMENT_MIN_MS`): single misjudged frames of someone
+  standing kept Reck recordings running 13–21 s after the dismount, and at the bottom of a swing on
+  the rings single frames look like standing. A sign
   that just started or ended a recording must be released before it counts again. "Aufnahme
   stoppen" in the bar ends a recording by hand.
 - **Trimming:** the replay starts 1.5 s before the first element and loops up to 2 s after the
