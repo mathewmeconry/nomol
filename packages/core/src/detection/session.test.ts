@@ -457,6 +457,13 @@ describe('stopping', () => {
     expect(events[0].time).toBeGreaterThanOrEqual(3500 + SIGN_HOLD_MS);
   });
 
+  it('does not stop on crossed arms while hanging from the bar or the rings', () => {
+    // Hands above the head look like the sign; the feet are far above the floor line.
+    const scene: Scene = () => [makePose({ x: 0.45, feetY: 0.9, lift: 0.2, kind: 'sign' })];
+    const { events } = run(scene, 4000, { from: recording(0.45) });
+    expect(events).toHaveLength(0);
+  });
+
   it('does not stop on the sign that started the recording', () => {
     // Started with the sign and still holding it for a few seconds.
     const { events } = run(() => [makePose({ x: 0.45, feetY: 0.9, kind: 'sign' })], 4000);

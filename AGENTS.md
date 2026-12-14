@@ -28,7 +28,8 @@ Requirements, as agreed with the owner:
 - **Following:** only the person who started is tracked; others in the picture are ignored and
   get no boxes.
 - **Stopping:** when the recorded gymnast shows the start sign (held ~1 s, anywhere in the
-  picture), leaves the picture (1.5 s unseen; 3 s if last seen in an element, since a swing on the
+  picture, but only standing: hanging from the Reck or the rings the arms are often crossed above
+  the head, and 6 of 17 labelled Reck recordings stopped a second after they started), leaves the picture (1.5 s unseen; 3 s if last seen in an element, since a swing on the
   rings leaves the picture and comes back), or after ~6 s of only standing or walking
   (both feet on the floor or a landing mat) since their last element; with "Auto von
   links/rechts" (Sprung: one jump, and the next gymnast follows quickly) after 2.5 s upright

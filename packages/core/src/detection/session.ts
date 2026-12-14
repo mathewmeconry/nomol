@@ -436,8 +436,12 @@ function stepRecording(state: Recording, frame: Frame): StepResult {
 
   const pose = nearest(candidates, state.target);
   const others = othersThan(pose, frame.poses);
-  // The gymnast ends the recording with the start sign, anywhere in the picture.
-  const { held, ...sign } = holdSign(state, isStartSign(pose), frame.time);
+  const oneJump = frame.runUp === 'left' || frame.runUp === 'right';
+  const standing = oneJump ? isUpright(pose) : isOnFloor(pose, state.zone);
+  // The gymnast ends the recording with the start sign, anywhere in the picture, standing: hanging
+  // from the Reck or the rings the arms are above the head and often crossed, and 6 of 17
+  // labelled Reck recordings (December 2026) stopped about a second after they started.
+  const { held, ...sign } = holdSign(state, standing && isStartSign(pose), frame.time);
   if (held) {
     return {
       state: { kind: 'idle', ...justUsed(sign), recent: [] },
@@ -445,8 +449,6 @@ function stepRecording(state: Recording, frame: Frame): StepResult {
       target: pose,
     };
   }
-  const oneJump = frame.runUp === 'left' || frame.runUp === 'right';
-  const standing = oneJump ? isUpright(pose) : isOnFloor(pose, state.zone);
   const lastElementAt = standing ? state.lastElementAt : frame.time;
   const idleMs = oneJump ? RUN_UP_IDLE_MS : IDLE_MS;
   if (lastElementAt !== null && frame.time - lastElementAt >= idleMs) {
