@@ -297,7 +297,10 @@ UI language is German (Swiss spelling: "ss", never "ß"). Use the informal "du".
   line learned from landings (`floorHint`, `learnFloor`).
 - `zoom.ts`: replay pinch zoom.
 - `start-figure.ts`: the animated start-sign figure in the start zone, drawn by both apps
-  (web canvas, Android `StartSign.tsx` with turned views).
+  (web canvas, Android `StartSign.tsx` with turned views). On Android the figure is sampled once
+  per zone and played by `Animated`'s native driver: animated from JS (a state update per display
+  frame) it cost ~20 % of a core while waiting, as did drawing the screen anew for every camera
+  frame although nobody was in the zone (`setBoxes` now keeps the old object).
 - `layout.ts`: `screenLayout`, where the picture and the docked controls go (see Screen space),
   for both apps.
 - `start-modes.ts`: the four ways to start with the texts both apps' start sheets show.

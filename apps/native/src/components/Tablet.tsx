@@ -475,10 +475,15 @@ export default function Tablet() {
             ? 'sign'
             : 'idle',
     );
-    setBoxes(
-      recording
-        ? { poses: result.target ? [result.target] : [], recording }
-        : { poses: poses.filter((pose) => zones.some((zone) => isInZone(pose, zone))), recording },
+    const next: Boxes = recording
+      ? { poses: result.target ? [result.target] : [], recording }
+      : { poses: poses.filter((pose) => zones.some((zone) => isInZone(pose, zone))), recording };
+    // Still nobody: the same object, so React doesn't draw the screen anew for every frame (that
+    // was ~20 % of a core while waiting).
+    setBoxes((previous) =>
+      !next.poses.length && !previous.poses.length && next.recording === previous.recording
+        ? previous
+        : next,
     );
   }
 

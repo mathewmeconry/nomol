@@ -2,7 +2,7 @@ import type { Point } from './detection/pose';
 import type { Zone } from './detection/zone';
 
 /** One loop of the start-sign animation: arms down, raise, hold crossed, lower. */
-const SIGN_LOOP_MS = 3200;
+export const SIGN_LOOP_MS = 3200;
 
 /**
  * Elbow and wrist of the figure's right arm (x from the body's middle, y up from the feet, in
